@@ -25,8 +25,8 @@ stellar contract build      # stellar-cli v30+
   `cargo test`. CI runs the same checks plus the wasm build.
 - **Commits:** use [Conventional Commits](https://www.conventionalcommits.org/), with one logical
   change per commit, for example `feat(input-voucher): add credit line top-up`.
-- **Errors:** every failure path returns a `#[contracterror]` code. No `panic!`, `unwrap` or
-  `expect` in contract code. Never renumber existing error codes, only append new ones.
+- **Errors:** every failure path returns a `#[contracterror]` code. No `panic!` or `unwrap`. The
+  only `expect` allowed is on config the constructor always sets. Never renumber existing error codes, only append new ones.
 - **Auth:** call `require_auth` before reading any state the call depends on, and test the
   unauthorised path.
 - **Math:** use `i128` base units and bps `u32`, round down, and use checked arithmetic.
