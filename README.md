@@ -86,6 +86,9 @@ pip install mkdocs==1.6.1 mkdocs-material==9.7.7
 mkdocs serve
 ```
 
+A copy is also hosted on Vercel at [https://tillcredit-docs.vercel.app/](https://tillcredit-docs.vercel.app/).
+Redeploy it with `scripts/deploy-docs-vercel.sh`.
+
 ## Security
 
 The contracts are **unaudited**. Use them on testnet only. See [SECURITY.md](SECURITY.md) for
