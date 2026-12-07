@@ -1,0 +1,18 @@
+[package]
+name = "harvest-settlement"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+credit-pool = { path = "../credit-pool" }
+input-voucher = { path = "../input-voucher" }
