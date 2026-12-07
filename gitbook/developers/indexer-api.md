@@ -1,0 +1,125 @@
+# Indexer API
+
+The indexer follows the three contracts through Soroban RPC `getEvents`, stores every event
+in Postgres, and serves read-only JSON. The contracts remain the source of truth. The
+indexer adds history and totals that the contracts don't store.
+
+Amounts are decimal strings in base units (7 decimals): `"2000000000"` is 200 TUSDC.
+Errors use one shape:
+
+```json
+{ "error": { "code": "bad_address", "message": "address must be a G… account or C… contract id" } }
+```
+
+## GET /v1/health
+
+```json
+{ "ok": true, "last_ledger": 6129486, "lag_seconds": 3 }
+```
+
+`ok` is false if the indexer hasn't completed a poll in the last 5 minutes.
+
+## GET /v1/stats
+
+The response below was captured from the testnet deployment on 7 Dec 2026:
+
+```json
+{
+  "farmers": 4, "dealers": 1, "funders": 2,
+  "redeemed_total": "2000000000", "repaid_total": "0",
+  "lots_settled": 0, "paid_to_farmers": "0", "levy_total": "0"
+}
+```
+
+## GET /v1/activity?limit=20
+
+Returns the latest decoded events (`limit` from 1 to 200):
+
+```json
+[{
+  "id": "0026321940491079680-0000000002", "name": "credit_opened",
+  "contract_id": "CBQLEXWSR7TIDWC223266VFYLCJZ5F2CN4DLYGZ6BPZ3N2XTHVZ36SMR",
+  "ledger": 6128723, "closed_at": "2026-12-07T18:13:01Z", "tx_hash": "…",
+  "topics": ["credit_opened", "G…"],
+  "data": { "limit": "3000000000", "interest_bps": 800, "expires_at": "1775000000" }
+}]
+```
+
+## GET /v1/farmers/{address}
+
+```json
+{
+  "credit_line": {
+    "farmer": "GBPGLVEK6WUFBZ2QM56BP7NKBQ2BLVUHIIFVOPQDPLJOYSXQEBABBXKO",
+    "credit_limit": "3000000000", "interest_bps": 800,
+    "expires_at": "2027-04-06T19:19:06Z", "opened_at": "2026-12-07T19:19:09Z",
+    "drawn": "0", "principal_repaid": "0", "interest_repaid": "0", "fees": "0", "written_off": "0"
+  },
+  "redemptions": [],
+  "payouts": []
+}
+```
+
+`redemptions[]` items have the shape
+`{event_id, farmer, dealer, amount, fee, invoice, tx_hash, at}`. `payouts[]` items have the shape
+`{event_id, lot_id, farmer, gross, levy, repaid, paid, tx_hash, at}`.
+
+## GET /v1/dealers · GET /v1/dealers/{address}/redemptions
+
+```json
+[{ "address": "GANPQ7OQI7GSE7R4BVXZU5O76ZBHMRKWXHKYCTP26ITTI75ABSRJVHUI",
+   "approved": true, "redeemed_total": "2000000000", "redemptions": 4 }]
+```
+
+## GET /v1/funders/{address}
+
+```json
+{ "address": "G…", "shares": "100000000000", "deposited": "100000000000", "withdrawn": "0" }
+```
+
+## GET /v1/lots?buyer=&status=
+
+`status` is one of `open`, `paid`, `settled` or `cancelled`.
+
+```json
+[{
+  "id": 1, "buyer": "GDJLJDIZTDCOVCQCYEN2SRGJQJDAEZYOCDRF4Q6IKQ7EPDICNVHGLGDF",
+  "crop": "maize", "price_per_kg": "4500000", "total_kg": "2000", "status": "open",
+  "paid_total": "0", "levy_total": "0",
+  "created_at": "2026-12-07T18:13:09Z", "updated_at": "2026-12-07T18:15:59Z"
+}]
+```
+
+## GET /v1/lots/{id}
+
+```json
+{ "lot": { "id": 1, "…": "…" },
+  "deliveries": [{ "farmer": "G…", "kg": "500" }],
+  "payouts": [] }
+```
+
+## POST /v1/demo/onboard (testnet only)
+
+Request body:
+
+```json
+{ "address": "GBPGLVEK6WUFBZ2QM56BP7NKBQ2BLVUHIIFVOPQDPLJOYSXQEBABBXKO" }
+```
+
+Response:
+
+```json
+{
+  "address": "GBPGLVEK6WUFBZ2QM56BP7NKBQ2BLVUHIIFVOPQDPLJOYSXQEBABBXKO",
+  "minted": "5000000000", "credit_limit": "3000000000",
+  "payment_tx": "5d5b55b1d5a18a2038cd340989f26f042af336185357ae8abf338a06f01558fb",
+  "credit_tx": "65a4743c7c9bc88cc4399df51dcdd661362e964fb8ef1c720a12dc76f42b45a3"
+}
+```
+
+The endpoint sends 500 TUSDC and opens a 300 TUSDC line at 8% for 120 days, once per
+address. It can fail with:
+
+* `409 already_onboarded`: this address was already onboarded.
+* `400 no_trustline`: fund the account and add the TUSDC trustline first.
+* `409 outstanding_debt`: the address still owes on its current line.
