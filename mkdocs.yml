@@ -2,7 +2,7 @@
 # The same folder still syncs to GitBook through .gitbook.yaml.
 site_name: TillCredit docs
 site_description: Input credit for smallholder farmers that repays itself at harvest, on Stellar Soroban.
-site_url: https://tillcredit.github.io/tillcredit-contracts/
+site_url: !ENV [SITE_URL, 'https://tillcredit.github.io/tillcredit-contracts/']
 repo_url: https://github.com/Tillcredit/tillcredit-contracts
 repo_name: Tillcredit/tillcredit-contracts
 edit_uri: edit/main/gitbook/
