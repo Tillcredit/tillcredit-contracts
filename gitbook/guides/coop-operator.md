@@ -19,7 +19,7 @@ Under **Season credit line**:
 | Field | Example | Notes |
 | --- | --- | --- |
 | Farmer address | `G…` | the farmer's wallet |
-| Limit | 300 | the most they can spend this season |
+| Limit (TUSDC) | 300 | the most they can spend this season |
 | Fee % | 8 | flat fee added to each purchase, at most 50 |
 | Days | 120 | purchases close after this |
 
@@ -29,7 +29,7 @@ until the old one is repaid or written off.
 ## 3. Open a harvest lot
 
 Under **Harvest lots**, enter the **Buyer address**, the **Crop** (for example `maize`) and
-the price per kg, then press **Open lot**. The lot page opens.
+**Price per kg (TUSDC)**, then press **Open lot**. The lot page opens.
 
 ## 4. Record deliveries
 
