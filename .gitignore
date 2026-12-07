@@ -7,3 +7,6 @@ target
 
 # Soroban test snapshots
 test_snapshots
+
+# MkDocs output
+site
