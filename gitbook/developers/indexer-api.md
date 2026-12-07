@@ -37,13 +37,18 @@ Returns the latest decoded events (`limit` from 1 to 200):
 
 ```json
 [{
-  "id": "0026321940491079680-0000000002", "name": "credit_opened",
+  "id": "0026322737865744384-0000000002", "name": "redeemed",
   "contract_id": "CBQLEXWSR7TIDWC223266VFYLCJZ5F2CN4DLYGZ6BPZ3N2XTHVZ36SMR",
-  "ledger": 6128723, "closed_at": "2026-12-07T18:13:01Z", "tx_hash": "…",
-  "topics": ["credit_opened", "G…"],
-  "data": { "limit": "3000000000", "interest_bps": 800, "expires_at": "1775000000" }
+  "ledger": 6128740, "closed_at": "2026-12-07T18:15:49Z",
+  "tx_hash": "c239edf2d447783a368e684afbdc7f10966a864fb8c18f8d9f32c9cea81cbba9",
+  "topics": ["redeemed", "GDFD325J2XTCRPECCDRACOET5GUYMVNMYNT3UUUOHDXUNBRRIUN5E7EY",
+             "GANPQ7OQI7GSE7R4BVXZU5O76ZBHMRKWXHKYCTP26ITTI75ABSRJVHUI"],
+  "data": { "amount": "500000000", "fee": "40000000",
+            "invoice": "1c765d25767982d45f8d1183897caf949ec423651f86c91363aca64cb70a38c7" }
 }]
 ```
+
+This is a real event: a farmer spent 50 TUSDC at the demo dealer and paid a 4 TUSDC fee (8%).
 
 ## GET /v1/farmers/{address}
 
