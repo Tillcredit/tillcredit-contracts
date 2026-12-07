@@ -31,5 +31,8 @@ These are known and by design:
   delivery weights. A malicious admin can misreport kilograms. Weights are off-chain facts.
 - The **buyer** must pay the full lot. TillCredit doesn't enforce sale contracts off-chain.
 - **Interest** is a flat fee in basis points, capped at 50%.
+- **First-depositor share inflation:** an early funder could donate tokens straight to the
+  pool to skew the share price for the next funder. The deploy script closes this gap by
+  having the admin make the first deposit (100 TUSDC) before the pool is shared.
 
 Report app and indexer issues in their own repos.
