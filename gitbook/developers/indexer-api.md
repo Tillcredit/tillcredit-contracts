@@ -4,6 +4,9 @@ The indexer follows the three contracts through Soroban RPC `getEvents`, stores 
 in Postgres, and serves read-only JSON. The contracts remain the source of truth. The
 indexer adds history and totals that the contracts don't store.
 
+The testnet instance runs at `https://tillcredit-indexer.onrender.com`. It is on Render's free plan, so after 15 idle minutes
+it sleeps and the first request can take about a minute.
+
 Amounts are decimal strings in base units (7 decimals): `"2000000000"` is 200 TUSDC.
 Errors use one shape:
 
