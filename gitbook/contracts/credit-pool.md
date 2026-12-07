@@ -13,8 +13,8 @@ Testnet: [`CDVDQHT64F23WSYKJI5S5OAB23OF2N4DPMY4XR6ILZXZDNRLPETGXOLC`](https://st
 | `deposit(funder: Address, amount: i128)` | funder | **Deposit** on `/pool` | `i128` shares minted | `InvalidAmount`, `ZeroShares` |
 | `withdraw(funder: Address, shares: i128)` | funder | **Withdraw** on `/pool` | `i128` tokens paid | `InvalidAmount`, `InsufficientShares`, `InsufficientLiquidity` |
 | `disburse(dealer: Address, amount: i128)` | voucher contract | `input_voucher.redeem` | — | `VoucherNotSet`, `InvalidAmount`, `InsufficientLiquidity` |
-| `record_repayment(principal: i128, interest: i128)` | voucher contract | `input_voucher.apply_repayment` | — | `ExceedsOutstanding` |
-| `record_loss(principal: i128)` | voucher contract | `input_voucher.write_off` | — | `ExceedsOutstanding` |
+| `record_repayment(principal: i128, interest: i128)` | voucher contract | `input_voucher.apply_repayment` | — | `InvalidAmount`, `ExceedsOutstanding` |
+| `record_loss(principal: i128)` | voucher contract | `input_voucher.write_off` | — | `InvalidAmount`, `ExceedsOutstanding` |
 
 ## Read functions
 

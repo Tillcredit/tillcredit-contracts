@@ -14,7 +14,7 @@ Testnet: [`CB4RRVJM5WMP5C2LYIZYPBDW6HV7UILMU4I2GGWMFBZJ6CJNXN26JTFD`](https://st
 | `record_delivery(lot_id: u64, farmer: Address, kg: i128)` | admin | **Record delivery** on `/lot` | — | `InvalidAmount`, `LotNotFound`, `LotNotOpen`, `TooManyDeliveries` |
 | `cancel_lot(lot_id: u64)` | admin | **Cancel lot** on `/lot` | — | `LotNotFound`, `LotNotOpen` |
 | `pay_lot(lot_id: u64) -> i128` | buyer | **Pay lot** on `/buyer` or `/lot` | amount paid | `LotNotFound`, `LotNotOpen`, `LotEmpty` |
-| `distribute(lot_id: u64, max: u32) -> u32` | nobody (anyone can call) | **Pay next farmers** on `/lot` | farmers still unpaid | `LotNotFound`, `LotNotPaid` |
+| `distribute(lot_id: u64, max: u32) -> u32` | nobody (anyone can call) | **Pay next farmers** on `/lot` | farmers still unpaid | `InvalidAmount` (max = 0), `LotNotFound`, `LotNotPaid` |
 | `set_levy(levy_bps: u32)` | admin | admin action | — | `LevyTooHigh` (over 2,000 bps) |
 
 ### What `distribute` does for each farmer

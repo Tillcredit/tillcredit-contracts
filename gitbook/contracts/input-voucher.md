@@ -15,7 +15,7 @@ Testnet: [`CBQLEXWSR7TIDWC223266VFYLCJZ5F2CN4DLYGZ6BPZ3N2XTHVZ36SMR`](https://st
 | `open_credit(farmer: Address, limit: i128, interest_bps: u32, expires_at: u64)` | admin | **Open credit line** on `/coop`, or the indexer's `/v1/demo/onboard` | — | `InvalidAmount`, `RateTooHigh`, `InvalidExpiry`, `OutstandingDebt` |
 | `redeem(farmer: Address, dealer: Address, amount: i128, invoice: BytesN<32>)` | farmer | **Pay dealer from my credit** on `/farmer` | — | `InvalidAmount`, `DealerNotApproved`, `NoCreditLine`, `CreditExpired`, `LimitExceeded`, plus pool errors |
 | `apply_repayment(farmer: Address, amount: i128) -> i128` | settlement contract | `harvest_settlement.distribute` | amount applied | `SettlementNotSet`, `InvalidAmount`, `NoCreditLine`, `RepaymentExceedsDebt` |
-| `write_off(farmer: Address) -> i128` | admin | **Write off** on `/coop` | principal written off | `NoCreditLine` |
+| `write_off(farmer: Address) -> i128` | admin | **Write off** on `/coop` | principal written off | `NoCreditLine`, `InvalidAmount` (nothing owed) |
 
 ### What `redeem` does
 
