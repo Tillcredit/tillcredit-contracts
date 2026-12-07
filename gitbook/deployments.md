@@ -20,6 +20,15 @@ stellar contract fetch --id CDVDQHT64F23WSYKJI5S5OAB23OF2N4DPMY4XR6ILZXZDNRLPETG
 sha256sum pool.wasm   # 41a7f969a506ecc28a9a55916635875fd48b4310edb213ccf5bcb00fd5866fdd
 ```
 
+## Hosted services
+
+| Service | URL |
+| --- | --- |
+| Web app (GitHub Pages) | [https://tillcredit.github.io/tillcredit-app/](https://tillcredit.github.io/tillcredit-app/) |
+| Indexer API (Render, free plan) | [https://tillcredit-indexer.onrender.com/v1/health](https://tillcredit-indexer.onrender.com/v1/health) |
+| Docs (GitHub Pages) | [https://tillcredit.github.io/tillcredit-contracts/](https://tillcredit.github.io/tillcredit-contracts/) |
+| Docs (Vercel) | [https://tillcredit-docs.vercel.app/](https://tillcredit-docs.vercel.app/) |
+
 ## Accounts
 
 | Role | Address |
