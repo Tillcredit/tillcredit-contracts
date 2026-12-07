@@ -27,6 +27,8 @@ contracts on Stellar:
 | [tillcredit-app](https://github.com/Tillcredit/tillcredit-app) | Next.js app and TypeScript SDK · [live](https://tillcredit.github.io/tillcredit-app/) |
 | [tillcredit-indexer](https://github.com/Tillcredit/tillcredit-indexer) | Go event indexer and REST API |
 
+**Documentation:** [https://tillcredit.github.io/tillcredit-contracts/](https://tillcredit.github.io/tillcredit-contracts/)
+
 ## Contracts
 
 | Contract | Does | Holds funds |
@@ -73,6 +75,16 @@ nothing is ever presented as real USDC.
 | input-voucher | [`CBQLEXWSR7TIDWC223266VFYLCJZ5F2CN4DLYGZ6BPZ3N2XTHVZ36SMR`](https://stellar.expert/explorer/testnet/contract/CBQLEXWSR7TIDWC223266VFYLCJZ5F2CN4DLYGZ6BPZ3N2XTHVZ36SMR) |
 | harvest-settlement | [`CB4RRVJM5WMP5C2LYIZYPBDW6HV7UILMU4I2GGWMFBZJ6CJNXN26JTFD`](https://stellar.expert/explorer/testnet/contract/CB4RRVJM5WMP5C2LYIZYPBDW6HV7UILMU4I2GGWMFBZJ6CJNXN26JTFD) |
 | TUSDC (SAC) | [`CDRWWVKUDTJXYFRDQJLV7P5FRZXHZ2C73FJPG7RDRBCY5MBEIUK4BZZ2`](https://stellar.expert/explorer/testnet/contract/CDRWWVKUDTJXYFRDQJLV7P5FRZXHZ2C73FJPG7RDRBCY5MBEIUK4BZZ2) |
+
+## Documentation
+
+The docs live in [`gitbook/`](gitbook) and are published to
+[https://tillcredit.github.io/tillcredit-contracts/](https://tillcredit.github.io/tillcredit-contracts/) on every push to `main`. To preview them locally:
+
+```bash
+pip install mkdocs==1.6.1 mkdocs-material==9.7.7
+mkdocs serve
+```
 
 ## Security
 
