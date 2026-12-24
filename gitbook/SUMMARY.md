@@ -15,6 +15,7 @@
 * [credit-pool](contracts/credit-pool.md)
 * [input-voucher](contracts/input-voucher.md)
 * [harvest-settlement](contracts/harvest-settlement.md)
+* [Admin controls](contracts/governance.md)
 * [Errors and events](contracts/errors-and-events.md)
 
 ## User guides

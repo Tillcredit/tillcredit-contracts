@@ -16,6 +16,8 @@ plain-language message.
 | 5 | `InsufficientLiquidity` | not enough unlent tokens; some are lent out until harvest |
 | 6 | `ZeroShares` | the deposit is too small to mint one share unit |
 | 7 | `ExceedsOutstanding` | repayment or loss larger than the principal lent |
+| 8 | `RepaymentNotReceived` | the repayment tokens are not in the pool |
+| 9 | `PoolDepleted` | every asset was written off, so new deposits would be diluted |
 
 ### input-voucher
 
@@ -44,6 +46,17 @@ plain-language message.
 | 5 | `TooManyDeliveries` | the lot already has 200 farmers |
 | 6 | `LevyTooHigh` | the levy is over 2,000 bps (20%) |
 | 7 | `LotNotPaid` | `distribute` called before `pay_lot` |
+| 8 | `TotalMismatch` | the lot total is not what the buyer agreed to |
+| 9 | `NothingToClaim` | no money is held for this account |
+
+### All contracts
+
+| # | Name | Meaning |
+| --- | --- | --- |
+| 100 | `Paused` | the admin has paused this action |
+| 101 | `NoPendingAdmin` | no admin transfer to accept |
+| 102 | `NoPendingUpgrade` | no upgrade is scheduled |
+| 103 | `UpgradeTooEarly` | the 3-day notice has not ended |
 
 ## Events
 
@@ -61,6 +74,7 @@ plain-language message.
 | input-voucher | `credit_opened` | farmer | limit, interest_bps, expires_at |
 | input-voucher | `redeemed` | farmer, dealer | amount, fee, invoice |
 | input-voucher | `repayment_applied` | farmer | principal, interest |
+| input-voucher | `direct_repayment` | farmer, payer | amount |
 | input-voucher | `written_off` | farmer | principal, interest |
 | harvest-settlement | `lot_created` | lot_id, buyer | crop, price_per_kg |
 | harvest-settlement | `delivery_recorded` | lot_id, farmer | kg |
@@ -68,5 +82,11 @@ plain-language message.
 | harvest-settlement | `farmer_paid` | lot_id, farmer | gross, levy, repaid, paid |
 | harvest-settlement | `lot_settled` | lot_id | levy_total |
 | harvest-settlement | `lot_cancelled` | lot_id | — |
+| harvest-settlement | `payout_held` | lot_id, account | amount |
+| harvest-settlement | `payout_claimed` | account | amount |
+| all | `admin_proposed`, `admin_changed` | new_admin | — |
+| all | `pause_changed` | — | paused |
+| all | `upgrade_scheduled` | — | wasm_hash, ready_at |
+| all | `upgrade_cancelled`, `upgraded` | — | wasm_hash |
 
-The [indexer](../developers/indexer-api.md) decodes all 17 events.
+The [indexer](../developers/indexer-api.md) decodes all 26 events.

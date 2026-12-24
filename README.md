@@ -33,9 +33,10 @@ contracts on Stellar:
 
 | Contract | Does | Holds funds |
 | --- | --- | --- |
+| [`governance`](crates/governance) | Library, not a contract. Pause, two-step admin transfer and 3-day timelocked upgrades, exported by all three contracts. | No |
 | [`credit-pool`](contracts/credit-pool) | Funder deposits and withdrawals as shares. Pays dealers only when `input-voucher` asks. Tracks outstanding principal and losses. | Yes |
-| [`input-voucher`](contracts/input-voucher) | Dealer allowlist. Per-farmer season credit lines (limit, flat interest in bps, expiry). Redemption, repayment (interest first), write-off. | No |
-| [`harvest-settlement`](contracts/harvest-settlement) | Harvest lots with a buyer and a price per kg. Records deliveries. `pay_lot` once, then permissionless `distribute` in batches of 10: levy, then repayment, then payout. | Between `pay_lot` and the last `distribute` |
+| [`input-voucher`](contracts/input-voucher) | Dealer allowlist. Per-farmer season credit lines (limit, flat interest in bps, expiry). Redemption, repayment from harvest or wallet (interest first), write-off, and a lifetime credit history per farmer. | No |
+| [`harvest-settlement`](contracts/harvest-settlement) | Harvest lots with a buyer and a price per kg. Records deliveries. `pay_lot` once, then permissionless `distribute` in batches of 10: levy, then repayment, then payout. A payout that can't be delivered is held for that farmer. | Between `pay_lot` and the last `distribute`, plus held payouts |
 
 ```
 harvest-settlement ──► input-voucher ──► credit-pool ──► token (SAC)
@@ -59,21 +60,33 @@ Requirements: Rust 1.99.1 (pinned in `rust-toolchain.toml`) and
 ```bash
 git clone https://github.com/Tillcredit/tillcredit-contracts
 cd tillcredit-contracts
-cargo test                    # 43 unit and integration tests
+cargo test                    # 63 tests, including randomised whole-protocol runs
 stellar contract build        # wasm in target/wasm32v1-none/release/
 ./scripts/deploy-testnet.sh   # new identities, TUSDC test asset, deploy, wire, seed; prints ids
+./scripts/smoke-testnet.sh    # one full season on testnet, checked to the last unit
 ```
 
 `deploy-testnet.sh` creates a test classic asset (`TUSDC`) and its Stellar Asset Contract, so
 nothing is ever presented as real USDC.
 
-## Testnet deployment (v0.1.0)
+## How it is tested
+
+- **Unit tests** cover every function, error code and authorisation check.
+- **Randomised runs** (`contracts/harvest-settlement/src/test/invariants.rs`) play 1,440 random
+  steps across all three contracts. After each step the books must equal the tokens: pool balance,
+  total debt, funder shares, and money owed from paid lots.
+- **A live season** (`scripts/smoke-testnet.sh`) runs on testnet. The transactions are listed in
+  [Testnet deployment](gitbook/deployments.md).
+
+What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+
+## Testnet deployment (v0.2.0)
 
 | Contract | ID |
 | --- | --- |
-| credit-pool | [`CDVDQHT64F23WSYKJI5S5OAB23OF2N4DPMY4XR6ILZXZDNRLPETGXOLC`](https://stellar.expert/explorer/testnet/contract/CDVDQHT64F23WSYKJI5S5OAB23OF2N4DPMY4XR6ILZXZDNRLPETGXOLC) |
-| input-voucher | [`CBQLEXWSR7TIDWC223266VFYLCJZ5F2CN4DLYGZ6BPZ3N2XTHVZ36SMR`](https://stellar.expert/explorer/testnet/contract/CBQLEXWSR7TIDWC223266VFYLCJZ5F2CN4DLYGZ6BPZ3N2XTHVZ36SMR) |
-| harvest-settlement | [`CB4RRVJM5WMP5C2LYIZYPBDW6HV7UILMU4I2GGWMFBZJ6CJNXN26JTFD`](https://stellar.expert/explorer/testnet/contract/CB4RRVJM5WMP5C2LYIZYPBDW6HV7UILMU4I2GGWMFBZJ6CJNXN26JTFD) |
+| credit-pool | [`CCG2N6DMY2VBSOHWXS3NBU7LGRVSR4GDZWD4O3DWMET3NYJYA4KV6XE2`](https://stellar.expert/explorer/testnet/contract/CCG2N6DMY2VBSOHWXS3NBU7LGRVSR4GDZWD4O3DWMET3NYJYA4KV6XE2) |
+| input-voucher | [`CDBV2FAZEBXJ3OCKW2VAO42NP3CBTYWIUI4P4OIHE2VUJCCX63IDCBCX`](https://stellar.expert/explorer/testnet/contract/CDBV2FAZEBXJ3OCKW2VAO42NP3CBTYWIUI4P4OIHE2VUJCCX63IDCBCX) |
+| harvest-settlement | [`CBQXI6FE3WRO4IRSWWRPPNGCT3QOFQGBDX7G4QPA44FYTHCMCYOBNIOU`](https://stellar.expert/explorer/testnet/contract/CBQXI6FE3WRO4IRSWWRPPNGCT3QOFQGBDX7G4QPA44FYTHCMCYOBNIOU) |
 | TUSDC (SAC) | [`CDRWWVKUDTJXYFRDQJLV7P5FRZXHZ2C73FJPG7RDRBCY5MBEIUK4BZZ2`](https://stellar.expert/explorer/testnet/contract/CDRWWVKUDTJXYFRDQJLV7P5FRZXHZ2C73FJPG7RDRBCY5MBEIUK4BZZ2) |
 
 ## Documentation

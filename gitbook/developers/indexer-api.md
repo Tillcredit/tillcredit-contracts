@@ -17,7 +17,7 @@ Errors use one shape:
 ## GET /v1/health
 
 ```json
-{ "ok": true, "last_ledger": 6129486, "lag_seconds": 3 }
+{ "ok": true, "last_ledger": 6129486, "lag_seconds": 3, "skipped_ledgers": 0 }
 ```
 
 `ok` is false if the indexer hasn't completed a poll in the last 5 minutes.
@@ -41,7 +41,7 @@ Returns the latest decoded events (`limit` from 1 to 200):
 ```json
 [{
   "id": "0026322737865744384-0000000002", "name": "redeemed",
-  "contract_id": "CBQLEXWSR7TIDWC223266VFYLCJZ5F2CN4DLYGZ6BPZ3N2XTHVZ36SMR",
+  "contract_id": "CDBV2FAZEBXJ3OCKW2VAO42NP3CBTYWIUI4P4OIHE2VUJCCX63IDCBCX",
   "ledger": 6128740, "closed_at": "2026-12-07T18:15:49Z",
   "tx_hash": "c239edf2d447783a368e684afbdc7f10966a864fb8c18f8d9f32c9cea81cbba9",
   "topics": ["redeemed", "GDFD325J2XTCRPECCDRACOET5GUYMVNMYNT3UUUOHDXUNBRRIUN5E7EY",
@@ -64,9 +64,14 @@ This is a real event: a farmer spent 50 TUSDC at the demo dealer and paid a 4 TU
     "drawn": "0", "principal_repaid": "0", "interest_repaid": "0", "fees": "0", "written_off": "0"
   },
   "redemptions": [],
-  "payouts": []
+  "payouts": [],
+  "repayments": [],
+  "held": "0"
 }
 ```
+
+`repayments` lists direct repayments from a wallet. `held` is money waiting in the settlement
+contract for this farmer to claim.
 
 `redemptions[]` items have the shape
 `{event_id, farmer, dealer, amount, fee, invoice, tx_hash, at}`. `payouts[]` items have the shape

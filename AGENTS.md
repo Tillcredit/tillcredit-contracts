@@ -34,7 +34,9 @@ tillcredit-contracts/
 ├── docs/SPEC.md                   ← source of truth for every public function
 ├── scripts/
 │   ├── deploy-testnet.sh          ← deploy + wire + seed, prints IDs block
+│   ├── smoke-testnet.sh           ← one full season on testnet, checked
 │   └── measure-settle.sh          ← worst-case distribute cost on testnet
+├── crates/governance/             ← pause, two-step admin, timelocked upgrade (shared library)
 └── contracts/
     ├── credit-pool/
     │   ├── Cargo.toml
@@ -92,7 +94,8 @@ tuples.
 
 **Cross-contract calls.** Declare the callee's interface as a `#[contractclient]` trait in a
 module of the caller (`pool.rs`, `voucher.rs`). Contract crates never depend on each other
-in `[dependencies]`, only in `[dev-dependencies]` for tests.
+in `[dependencies]`, only in `[dev-dependencies]` for tests. `crates/governance` is a plain library
+and is the one shared dependency.
 
 **Token transfers.** `soroban_sdk::token::Client`. Pull from users with
 `transfer(&user, &current_contract_address, &amount)` after `user.require_auth()`. Push from
@@ -113,7 +116,9 @@ blocks re-entry (status changes) before outbound transfers.
 
 ## 5. Contract specifications
 
-`docs/SPEC.md` is normative. Summary, in dependency order:
+`docs/SPEC.md` is normative. The summary below is v0.1.0. v0.2.0 adds, in the spec: governance
+(section 8), `repay` and `credit_record`, `claim` and `held`, `expected_total` on `pay_lot`, a levy
+fixed per lot, and internally booked pool liquidity. Summary, in dependency order:
 
 ### 5.1 credit-pool (`CreditPool`)
 Owns funder shares, liquid stablecoin, outstanding principal.
