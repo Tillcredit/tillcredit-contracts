@@ -24,6 +24,8 @@ struct Setup<'a> {
     treasury: Address,
     dealer: Address,
     buyer: Address,
+    funder: Address,
+    issuer: soroban_sdk::testutils::StellarAssetIssuer,
 }
 
 fn setup() -> Setup<'static> {
@@ -64,6 +66,8 @@ fn setup() -> Setup<'static> {
         treasury,
         dealer,
         buyer,
+        funder,
+        issuer: sac_contract.issuer(),
         env,
     }
 }
@@ -84,6 +88,19 @@ fn maize_lot(s: &Setup) -> u64 {
         .create_lot(&s.buyer, &symbol_short!("maize"), &MAIZE_PRICE)
 }
 
+fn total(s: &Setup, lot: u64) -> i128 {
+    let l = s.settlement.lot(&lot);
+    l.total_kg * l.price_per_kg
+}
+
+/// A classic G… account that never opened a trustline, so the token refuses to pay it.
+fn no_trustline(env: &Env) -> Address {
+    Address::from_str(
+        env,
+        "GDG5MYHEHIRESWTR7L2QOL2ZH3KA2CB2PWAZGA3ZNN67SLN2JIRUKRSR",
+    )
+}
+
 #[test]
 fn worked_example_from_spec() {
     let s = setup();
@@ -92,7 +109,7 @@ fn worked_example_from_spec() {
     let lot = maize_lot(&s);
     s.settlement.record_delivery(&lot, &farmer, &900);
 
-    assert_eq!(s.settlement.pay_lot(&lot), 405 * USDC);
+    assert_eq!(s.settlement.pay_lot(&lot, &total(&s, lot)), 405 * USDC);
     assert_eq!(s.settlement.lot(&lot).status, LotStatus::Paid);
     assert_eq!(s.settlement.distribute(&lot, &10), 0);
 
@@ -129,7 +146,7 @@ fn partial_repayment_when_harvest_is_small() {
     borrow(&s, &farmer, 250 * USDC); // debt 270
     let lot = maize_lot(&s);
     s.settlement.record_delivery(&lot, &farmer, &100); // gross 45, net 44.10
-    s.settlement.pay_lot(&lot);
+    s.settlement.pay_lot(&lot, &total(&s, lot));
     s.settlement.distribute(&lot, &10);
     assert_eq!(s.token.balance(&farmer), 0);
     assert_eq!(s.voucher.debt_of(&farmer), 2_259_000_000); // 225.90 left
@@ -143,7 +160,7 @@ fn farmer_without_debt_gets_full_net() {
         .settlement
         .create_lot(&s.buyer, &symbol_short!("cocoa"), &(2 * USDC));
     s.settlement.record_delivery(&lot, &farmer, &50); // gross 100, levy 2
-    s.settlement.pay_lot(&lot);
+    s.settlement.pay_lot(&lot, &total(&s, lot));
     s.settlement.distribute(&lot, &1);
     assert_eq!(s.token.balance(&farmer), 98 * USDC);
 }
@@ -169,7 +186,7 @@ fn distribute_runs_in_batches() {
             .record_delivery(&lot, &Address::generate(&s.env), &100);
     }
     s.env.cost_estimate().budget().reset_default();
-    s.settlement.pay_lot(&lot);
+    s.settlement.pay_lot(&lot, &total(&s, lot));
     // Asking for more than MAX_BATCH is capped.
     s.env.cost_estimate().budget().reset_unlimited();
     assert_eq!(s.settlement.distribute(&lot, &50), 15);
@@ -218,7 +235,7 @@ fn full_batch_with_debt_fits_network_limits() {
         s.settlement.record_delivery(&lot, &f, &500);
     }
     s.env.cost_estimate().budget().reset_default();
-    s.settlement.pay_lot(&lot);
+    s.settlement.pay_lot(&lot, &total(&s, lot));
     s.env.cost_estimate().budget().reset_unlimited();
     assert_eq!(s.settlement.distribute(&lot, &MAX_BATCH), 0);
     assert_eq!(s.pool.outstanding(), 0);
@@ -231,9 +248,9 @@ fn cannot_pay_twice() {
     let lot = maize_lot(&s);
     s.settlement
         .record_delivery(&lot, &Address::generate(&s.env), &10);
-    s.settlement.pay_lot(&lot);
+    s.settlement.pay_lot(&lot, &total(&s, lot));
     assert_eq!(
-        s.settlement.try_pay_lot(&lot),
+        s.settlement.try_pay_lot(&lot, &total(&s, lot)),
         Err(Ok(SettlementError::LotNotOpen.into()))
     );
 }
@@ -244,7 +261,7 @@ fn no_deliveries_after_payment() {
     let lot = maize_lot(&s);
     s.settlement
         .record_delivery(&lot, &Address::generate(&s.env), &10);
-    s.settlement.pay_lot(&lot);
+    s.settlement.pay_lot(&lot, &total(&s, lot));
     assert_eq!(
         s.settlement
             .try_record_delivery(&lot, &Address::generate(&s.env), &1),
@@ -257,7 +274,7 @@ fn cannot_pay_empty_lot() {
     let s = setup();
     let lot = maize_lot(&s);
     assert_eq!(
-        s.settlement.try_pay_lot(&lot),
+        s.settlement.try_pay_lot(&lot, &total(&s, lot)),
         Err(Ok(SettlementError::LotEmpty.into()))
     );
 }
@@ -292,7 +309,7 @@ fn pay_requires_buyer_auth() {
     let lot = maize_lot(&s);
     s.settlement
         .record_delivery(&lot, &Address::generate(&s.env), &10);
-    s.settlement.pay_lot(&lot);
+    s.settlement.pay_lot(&lot, &total(&s, lot));
     assert_eq!(s.env.auths()[0].0, s.buyer);
 }
 
@@ -315,3 +332,127 @@ fn levy_cap_enforced() {
     s.settlement.set_levy(&0);
     assert_eq!(s.settlement.levy_bps(), 0);
 }
+
+/// Regression: in v0.1.0 this lot could never be settled and everyone's money stayed locked.
+#[test]
+fn one_farmer_without_trustline_does_not_lock_the_lot() {
+    let s = setup();
+    let bad = no_trustline(&s.env);
+    let good = Address::generate(&s.env);
+    let lot = maize_lot(&s);
+    s.settlement.record_delivery(&lot, &bad, &100);
+    s.settlement.record_delivery(&lot, &good, &100);
+    s.settlement.pay_lot(&lot, &total(&s, lot));
+
+    assert_eq!(s.settlement.distribute(&lot, &10), 0);
+    let net = 441_000_000; // 45 gross less 2%
+    assert_eq!(s.token.balance(&good), net);
+    assert_eq!(s.settlement.held(&bad), net);
+    assert_eq!(s.settlement.lot(&lot).status, LotStatus::Settled);
+    // Only the held money is left in the contract.
+    assert_eq!(s.token.balance(&s.settlement.address), net);
+
+    // Still no trustline: the claim fails and the money stays held.
+    assert!(s.settlement.try_claim(&bad).is_err());
+    assert_eq!(s.settlement.held(&bad), net);
+}
+
+#[test]
+fn held_payout_can_be_claimed_once() {
+    let s = setup();
+    let sac = StellarAssetClient::new(&s.env, &s.token.address);
+    let farmer = Address::generate(&s.env);
+    let lot = maize_lot(&s);
+    s.settlement.record_delivery(&lot, &farmer, &100);
+    s.settlement.pay_lot(&lot, &total(&s, lot));
+
+    // The issuer freezes the farmer while the batch runs, then lifts it.
+    let issuer = s.issuer.clone();
+    issuer.set_flag(soroban_sdk::testutils::IssuerFlags::RevocableFlag);
+    sac.set_authorized(&farmer, &false);
+    s.settlement.distribute(&lot, &10);
+    assert_eq!(s.settlement.held(&farmer), 441_000_000);
+    sac.set_authorized(&farmer, &true);
+
+    assert_eq!(s.settlement.claim(&farmer), 441_000_000);
+    assert_eq!(s.token.balance(&farmer), 441_000_000);
+    assert_eq!(s.token.balance(&s.settlement.address), 0);
+    assert_eq!(
+        s.settlement.try_claim(&farmer),
+        Err(Ok(SettlementError::NothingToClaim.into()))
+    );
+}
+
+#[test]
+fn debt_is_repaid_even_when_the_farmer_payout_is_held() {
+    let s = setup();
+    let bad = no_trustline(&s.env);
+    borrow(&s, &bad, 250 * USDC); // debt 270
+    let lot = maize_lot(&s);
+    s.settlement.record_delivery(&lot, &bad, &900);
+    s.settlement.pay_lot(&lot, &total(&s, lot));
+    s.settlement.distribute(&lot, &10);
+    assert_eq!(s.voucher.debt_of(&bad), 0);
+    assert_eq!(s.pool.total_assets(), 10_020 * USDC);
+    assert_eq!(s.settlement.held(&bad), 1_269_000_000);
+}
+
+#[test]
+fn buyer_never_pays_more_than_agreed() {
+    let s = setup();
+    let lot = maize_lot(&s);
+    s.settlement
+        .record_delivery(&lot, &Address::generate(&s.env), &100);
+    let agreed = total(&s, lot);
+    // The coop slips in another delivery after the buyer looked at the lot.
+    s.settlement
+        .record_delivery(&lot, &Address::generate(&s.env), &9_999);
+    let before = s.token.balance(&s.buyer);
+    assert_eq!(
+        s.settlement.try_pay_lot(&lot, &agreed),
+        Err(Ok(SettlementError::TotalMismatch.into()))
+    );
+    assert_eq!(s.token.balance(&s.buyer), before);
+}
+
+#[test]
+fn levy_change_does_not_touch_open_lots() {
+    let s = setup();
+    let farmer = Address::generate(&s.env);
+    let lot = maize_lot(&s);
+    s.settlement.record_delivery(&lot, &farmer, &100);
+    s.settlement.pay_lot(&lot, &total(&s, lot));
+    s.settlement.set_levy(&2_000);
+    s.settlement.distribute(&lot, &10);
+    assert_eq!(s.token.balance(&s.treasury), 9_000_000); // still 2% of 45
+    let next = maize_lot(&s);
+    assert_eq!(s.settlement.lot(&next).levy_bps, 2_000);
+}
+
+#[test]
+fn pause_blocks_new_business_but_not_payouts() {
+    let s = setup();
+    let farmer = Address::generate(&s.env);
+    let paid = maize_lot(&s);
+    s.settlement.record_delivery(&paid, &farmer, &100);
+    s.settlement.pay_lot(&paid, &total(&s, paid));
+    let open = maize_lot(&s);
+    s.settlement.record_delivery(&open, &farmer, &100);
+
+    s.settlement.pause();
+    let paused = soroban_sdk::Error::from_contract_error(100);
+    assert_eq!(
+        s.settlement
+            .try_create_lot(&s.buyer, &symbol_short!("maize"), &1),
+        Err(Ok(paused))
+    );
+    assert_eq!(
+        s.settlement.try_pay_lot(&open, &total(&s, open)),
+        Err(Ok(paused))
+    );
+    assert_eq!(s.settlement.distribute(&paid, &10), 0);
+    s.settlement.unpause();
+    s.settlement.pay_lot(&open, &total(&s, open));
+}
+
+mod invariants;

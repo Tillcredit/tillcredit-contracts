@@ -11,4 +11,7 @@ pub enum SettlementError {
     TooManyDeliveries = 5,
     LevyTooHigh = 6,
     LotNotPaid = 7,
+    /// The lot's total is not what the buyer agreed to pay.
+    TotalMismatch = 8,
+    NothingToClaim = 9,
 }
