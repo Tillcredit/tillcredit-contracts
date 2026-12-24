@@ -45,7 +45,7 @@ Each write returns `TxResult<T> = { hash, value }`.
 | --- | --- | --- |
 | `tc.pool` | `totalAssets()`, `liquid()`, `outstanding()`, `totalShares()`, `sharesOf(funder)`, `stats()`, `valueOf(shares)` | `deposit(signer, amount)`, `withdraw(signer, shares)` |
 | `tc.voucher` | `admin()`, `isDealer(dealer)`, `debtOf(farmer)`, `creditLine(farmer)` | `approveDealer(admin, dealer)`, `revokeDealer(admin, dealer)`, `openCredit(admin, farmer, limit, interestBps, expiresAt)`, `redeem(farmer, dealer, amount, invoice)`, `writeOff(admin, farmer)` |
-| `tc.settlement` | `lot(id)`, `deliveries(id)`, `levyBps()`, `admin()`, `lotsFromChain(max)` | `createLot(admin, buyer, crop, pricePerKg)`, `recordDelivery(admin, lotId, farmer, kg)`, `cancelLot(admin, lotId)`, `payLot(buyer, lotId)`, `distribute(signer, lotId, max = 10)` |
+| `tc.settlement` | `lot(id)`, `deliveries(id)`, `held(account)`, `levyBps()`, `admin()`, `lotsFromChain(max)` | `createLot(admin, buyer, crop, pricePerKg)`, `recordDelivery(admin, lotId, farmer, kg)`, `cancelLot(admin, lotId)`, `payLot(buyer, lotId, expectedTotal)`, `claim(signer, account)`, `distribute(signer, lotId, max = 10)` |
 | `tc.indexer` | `health()`, `stats()`, `activity(limit)`, `farmer(a)`, `dealers()`, `dealerRedemptions(a)`, `funder(a)`, `lots({buyer, status})`, `lot(id)` | `onboard(address)` |
 
 Token helpers: `balanceOf(cfg, owner)`, `hasTrustline(cfg, account)`,

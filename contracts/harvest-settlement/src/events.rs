@@ -57,3 +57,22 @@ pub struct LotCancelled {
     #[topic]
     pub lot_id: u64,
 }
+
+/// A transfer to `account` failed (for example, no trustline), so the money is held for it.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PayoutHeld {
+    #[topic]
+    pub lot_id: u64,
+    #[topic]
+    pub account: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PayoutClaimed {
+    #[topic]
+    pub account: Address,
+    pub amount: i128,
+}

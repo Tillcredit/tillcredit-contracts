@@ -3,20 +3,24 @@
 //!
 //! Holds the agro-dealer allowlist and each farmer's season credit line. A farmer can only
 //! spend credit at an approved dealer, and the money goes from the pool straight to that
-//! dealer. Repayments arrive only from the harvest-settlement contract.
+//! dealer. Repayments arrive from the harvest-settlement contract, or directly from a wallet.
 
 mod error;
 mod events;
 mod pool;
 mod storage;
 
-use soroban_sdk::{contract, contractimpl, panic_with_error, Address, BytesN, Env};
+use soroban_sdk::{contract, contractimpl, panic_with_error, token, Address, BytesN, Env};
 
 pub use error::VoucherError;
-use events::{CreditOpened, DealerApproved, DealerRevoked, Redeemed, RepaymentApplied, WrittenOff};
+use events::{
+    CreditOpened, DealerApproved, DealerRevoked, DirectRepayment, Redeemed, RepaymentApplied,
+    WrittenOff,
+};
 use pool::CreditPoolClient;
-pub use storage::CreditLine;
 use storage::VoucherKey;
+pub use storage::{CreditLine, CreditRecord};
+use tillcredit_governance::{self as governance, Governance, PendingUpgrade};
 
 /// Highest fee a line may carry: 5,000 bps = 50%.
 pub const MAX_INTEREST_BPS: u32 = 5_000;
@@ -29,7 +33,7 @@ pub struct InputVoucher;
 impl InputVoucher {
     pub fn __constructor(env: Env, admin: Address, pool: Address) {
         let s = env.storage().instance();
-        s.set(&VoucherKey::Admin, &admin);
+        governance::init(&env, &admin);
         s.set(&VoucherKey::Pool, &pool);
         storage::bump_instance(&env);
     }
@@ -37,7 +41,7 @@ impl InputVoucher {
     /// One-time wiring of the harvest-settlement contract.
     pub fn set_settlement(env: Env, settlement: Address) {
         storage::bump_instance(&env);
-        storage::admin(&env).require_auth();
+        governance::require_admin(&env);
         if env.storage().instance().has(&VoucherKey::Settlement) {
             panic_with_error!(&env, VoucherError::SettlementAlreadySet);
         }
@@ -48,14 +52,14 @@ impl InputVoucher {
 
     pub fn approve_dealer(env: Env, dealer: Address) {
         storage::bump_instance(&env);
-        storage::admin(&env).require_auth();
+        governance::require_admin(&env);
         storage::set_dealer(&env, &dealer, true);
         DealerApproved { dealer }.publish(&env);
     }
 
     pub fn revoke_dealer(env: Env, dealer: Address) {
         storage::bump_instance(&env);
-        storage::admin(&env).require_auth();
+        governance::require_admin(&env);
         storage::set_dealer(&env, &dealer, false);
         DealerRevoked { dealer }.publish(&env);
     }
@@ -64,10 +68,12 @@ impl InputVoucher {
         storage::is_dealer(&env, &dealer)
     }
 
-    /// Open a new season line. Fails while the farmer still owes on a previous line.
+    /// Open a new season line. Fails while the farmer still owes on a previous line,
+    /// or while paused.
     pub fn open_credit(env: Env, farmer: Address, limit: i128, interest_bps: u32, expires_at: u64) {
         storage::bump_instance(&env);
-        storage::admin(&env).require_auth();
+        governance::require_not_paused(&env);
+        governance::require_admin(&env);
         if limit <= 0 {
             panic_with_error!(&env, VoucherError::InvalidAmount);
         }
@@ -94,6 +100,9 @@ impl InputVoucher {
                 expires_at,
             },
         );
+        let mut record = storage::record(&env, &farmer);
+        record.lines_opened += 1;
+        storage::set_record(&env, &farmer, &record);
         CreditOpened {
             farmer,
             limit,
@@ -105,8 +114,10 @@ impl InputVoucher {
 
     /// Farmer spends `amount` of credit at an approved dealer. The pool pays the dealer.
     /// `invoice` is the SHA-256 of the dealer's receipt, kept for audit.
+    /// Blocked while paused.
     pub fn redeem(env: Env, farmer: Address, dealer: Address, amount: i128, invoice: BytesN<32>) {
         storage::bump_instance(&env);
+        governance::require_not_paused(&env);
         farmer.require_auth();
         if amount <= 0 {
             panic_with_error!(&env, VoucherError::InvalidAmount);
@@ -132,6 +143,9 @@ impl InputVoucher {
         line.principal += amount;
         line.interest += fee;
         storage::set_credit(&env, &farmer, &line);
+        let mut record = storage::record(&env, &farmer);
+        record.borrowed += amount;
+        storage::set_record(&env, &farmer, &record);
         Redeemed {
             farmer,
             dealer,
@@ -154,42 +168,38 @@ impl InputVoucher {
             Some(s) => s.require_auth(),
             None => panic_with_error!(&env, VoucherError::SettlementNotSet),
         }
+        Self::book_repayment(&env, farmer, amount);
+        amount
+    }
+
+    /// Pay down a farmer's debt from a wallet, before or without a harvest lot. `payer` may be
+    /// the farmer or anyone helping them. Returns the debt left. Never paused.
+    pub fn repay(env: Env, payer: Address, farmer: Address, amount: i128) -> i128 {
+        storage::bump_instance(&env);
+        payer.require_auth();
         if amount <= 0 {
             panic_with_error!(&env, VoucherError::InvalidAmount);
         }
-        let mut line = match storage::credit(&env, &farmer) {
-            Some(l) => l,
-            None => panic_with_error!(&env, VoucherError::NoCreditLine),
-        };
-        if amount > line.principal + line.interest {
+        // Checked before any token moves; `book_repayment` checks again.
+        if amount > Self::debt_of(env.clone(), farmer.clone()) {
             panic_with_error!(&env, VoucherError::RepaymentExceedsDebt);
         }
-
-        let interest_paid = if amount < line.interest {
-            amount
-        } else {
-            line.interest
-        };
-        let principal_paid = amount - interest_paid;
-        line.interest -= interest_paid;
-        line.principal -= principal_paid;
-        storage::set_credit(&env, &farmer, &line);
-
-        CreditPoolClient::new(&env, &storage::pool(&env))
-            .record_repayment(&principal_paid, &interest_paid);
-        RepaymentApplied {
-            farmer,
-            principal: principal_paid,
-            interest: interest_paid,
+        let pool = storage::pool(&env);
+        token::Client::new(&env, &CreditPoolClient::new(&env, &pool).token())
+            .transfer(&payer, &pool, &amount);
+        DirectRepayment {
+            farmer: farmer.clone(),
+            payer,
+            amount,
         }
         .publish(&env);
-        amount
+        Self::book_repayment(&env, farmer, amount)
     }
 
     /// Write off a defaulted line. Unpaid principal becomes a pool loss. Returns that principal.
     pub fn write_off(env: Env, farmer: Address) -> i128 {
         storage::bump_instance(&env);
-        storage::admin(&env).require_auth();
+        governance::require_admin(&env);
         let mut line = match storage::credit(&env, &farmer) {
             Some(l) => l,
             None => panic_with_error!(&env, VoucherError::NoCreditLine),
@@ -205,6 +215,10 @@ impl InputVoucher {
         line.principal = 0;
         line.interest = 0;
         storage::set_credit(&env, &farmer, &line);
+        let mut record = storage::record(&env, &farmer);
+        record.defaults += 1;
+        record.written_off += principal;
+        storage::set_record(&env, &farmer, &record);
         WrittenOff {
             farmer,
             principal,
@@ -224,8 +238,9 @@ impl InputVoucher {
         storage::credit(&env, &farmer)
     }
 
-    pub fn admin(env: Env) -> Address {
-        storage::admin(&env)
+    /// Lifetime borrowing and repayment history. All zeros for an unknown farmer.
+    pub fn credit_record(env: Env, farmer: Address) -> CreditRecord {
+        storage::record(&env, &farmer)
     }
 
     pub fn pool(env: Env) -> Address {
@@ -234,6 +249,49 @@ impl InputVoucher {
 
     pub fn settlement(env: Env) -> Option<Address> {
         env.storage().instance().get(&VoucherKey::Settlement)
+    }
+}
+
+#[contractimpl(contracttrait)]
+impl Governance for InputVoucher {}
+
+impl InputVoucher {
+    /// Split `amount` into interest then principal, update the line, the farmer's record and
+    /// the pool. Returns the debt left.
+    fn book_repayment(env: &Env, farmer: Address, amount: i128) -> i128 {
+        if amount <= 0 {
+            panic_with_error!(env, VoucherError::InvalidAmount);
+        }
+        let mut line = match storage::credit(env, &farmer) {
+            Some(l) => l,
+            None => panic_with_error!(env, VoucherError::NoCreditLine),
+        };
+        if amount > line.principal + line.interest {
+            panic_with_error!(env, VoucherError::RepaymentExceedsDebt);
+        }
+
+        let interest = amount.min(line.interest);
+        let principal = amount - interest;
+        line.interest -= interest;
+        line.principal -= principal;
+        storage::set_credit(env, &farmer, &line);
+        let left = line.principal + line.interest;
+
+        let mut record = storage::record(env, &farmer);
+        record.repaid += amount;
+        if left == 0 {
+            record.debts_cleared += 1;
+        }
+        storage::set_record(env, &farmer, &record);
+
+        CreditPoolClient::new(env, &storage::pool(env)).record_repayment(&principal, &interest);
+        RepaymentApplied {
+            farmer,
+            principal,
+            interest,
+        }
+        .publish(env);
+        left
     }
 }
 

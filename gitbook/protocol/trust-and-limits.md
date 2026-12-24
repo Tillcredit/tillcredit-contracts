@@ -19,7 +19,10 @@ These are the parts you still have to trust.
   pool before it does.
 * `distribute` is permissionless and safe: every recipient (farmer, pool, treasury) is
   fixed before the buyer pays, and the cursor only moves forward.
-* The admin's first deposit at deployment closes the first-depositor share-inflation gap.
+* Tokens sent straight to the pool don't move the share price, which closes the first-depositor
+  inflation attack.
+* The admin can pause new business and replace code after 3 days' notice. See
+  [Admin controls](../contracts/governance.md).
 
 ## Network limits that shaped the design
 

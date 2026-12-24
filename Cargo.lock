@@ -356,9 +356,10 @@ dependencies = [
 
 [[package]]
 name = "credit-pool"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "soroban-sdk",
+ "tillcredit-governance",
 ]
 
 [[package]]
@@ -843,11 +844,12 @@ dependencies = [
 
 [[package]]
 name = "harvest-settlement"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "credit-pool",
  "input-voucher",
  "soroban-sdk",
+ "tillcredit-governance",
 ]
 
 [[package]]
@@ -992,10 +994,11 @@ checksum = "8e04e2fd2b8188ea827b32ef11de88377086d690286ab35747ef7f9bf3ccb590"
 
 [[package]]
 name = "input-voucher"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "credit-pool",
  "soroban-sdk",
+ "tillcredit-governance",
 ]
 
 [[package]]
@@ -1999,6 +2002,13 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "tillcredit-governance"
+version = "0.2.0"
+dependencies = [
+ "soroban-sdk",
 ]
 
 [[package]]

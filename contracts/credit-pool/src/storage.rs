@@ -8,11 +8,12 @@ pub const PERSISTENT_BUMP_TO: u32 = 1_036_800;
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PoolKey {
-    Admin,
     Token,
     Voucher,
     TotalShares,
     Outstanding,
+    /// Tokens the pool has booked as its own. Direct transfers are not counted.
+    Liquid,
     Shares(Address),
 }
 
@@ -24,13 +25,6 @@ pub fn bump_instance(env: &Env) {
 
 // Instance values below are written in the constructor, so a missing value is unreachable.
 // `expect` documents that invariant; it is not used on user-controlled data.
-
-pub fn admin(env: &Env) -> Address {
-    env.storage()
-        .instance()
-        .get(&PoolKey::Admin)
-        .expect("admin set in constructor")
-}
 
 pub fn token(env: &Env) -> Address {
     env.storage()
@@ -59,6 +53,14 @@ pub fn outstanding(env: &Env) -> i128 {
 
 pub fn set_outstanding(env: &Env, v: i128) {
     env.storage().instance().set(&PoolKey::Outstanding, &v);
+}
+
+pub fn liquid(env: &Env) -> i128 {
+    env.storage().instance().get(&PoolKey::Liquid).unwrap_or(0)
+}
+
+pub fn set_liquid(env: &Env, v: i128) {
+    env.storage().instance().set(&PoolKey::Liquid, &v);
 }
 
 pub fn shares(env: &Env, funder: &Address) -> i128 {

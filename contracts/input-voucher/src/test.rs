@@ -266,3 +266,94 @@ fn write_off_records_pool_loss() {
     let exp = s.env.ledger().timestamp() + DAY;
     s.voucher.open_credit(&s.farmer, &USDC, &0, &exp);
 }
+
+#[test]
+fn farmer_can_repay_early_from_a_wallet() {
+    let s = setup();
+    open_default(&s);
+    s.voucher
+        .redeem(&s.farmer, &s.dealer, &(250 * USDC), &invoice(&s.env));
+    // The dealer helps out with part, the farmer clears the rest.
+    s.token.transfer(&s.dealer, &s.farmer, &(200 * USDC));
+    assert_eq!(
+        s.voucher.repay(&s.dealer, &s.farmer, &(50 * USDC)),
+        220 * USDC
+    );
+    assert_eq!(s.env.auths()[0].0, s.dealer);
+    StellarAssetClient::new(&s.env, &s.token.address).mint(&s.farmer, &(20 * USDC));
+    assert_eq!(s.voucher.repay(&s.farmer, &s.farmer, &(220 * USDC)), 0);
+    assert_eq!(s.pool.outstanding(), 0);
+    assert_eq!(s.pool.total_assets(), 10_020 * USDC);
+}
+
+#[test]
+fn overpaying_takes_nothing() {
+    let s = setup();
+    open_default(&s);
+    s.voucher
+        .redeem(&s.farmer, &s.dealer, &(10 * USDC), &invoice(&s.env));
+    let before = s.token.balance(&s.dealer);
+    assert_eq!(
+        s.voucher.try_repay(&s.dealer, &s.farmer, &(11 * USDC)),
+        Err(Ok(VoucherError::RepaymentExceedsDebt.into()))
+    );
+    assert_eq!(
+        s.voucher.try_repay(&s.dealer, &s.farmer, &0),
+        Err(Ok(VoucherError::InvalidAmount.into()))
+    );
+    assert_eq!(s.token.balance(&s.dealer), before);
+}
+
+#[test]
+fn credit_record_builds_up_over_seasons() {
+    let s = setup();
+    assert_eq!(s.voucher.credit_record(&s.farmer), CreditRecord::default());
+
+    // Season 1: borrow 100, owe 108, repay in full.
+    open_default(&s);
+    s.voucher
+        .redeem(&s.farmer, &s.dealer, &(100 * USDC), &invoice(&s.env));
+    StellarAssetClient::new(&s.env, &s.token.address).mint(&s.farmer, &(8 * USDC));
+    s.token.transfer(&s.dealer, &s.farmer, &(100 * USDC));
+    s.voucher.repay(&s.farmer, &s.farmer, &(108 * USDC));
+
+    // Season 2: borrow 50 and default.
+    open_default(&s);
+    s.voucher
+        .redeem(&s.farmer, &s.dealer, &(50 * USDC), &invoice(&s.env));
+    s.voucher.write_off(&s.farmer);
+
+    assert_eq!(
+        s.voucher.credit_record(&s.farmer),
+        CreditRecord {
+            lines_opened: 2,
+            debts_cleared: 1,
+            defaults: 1,
+            borrowed: 150 * USDC,
+            repaid: 108 * USDC,
+            written_off: 50 * USDC,
+        }
+    );
+}
+
+#[test]
+fn pause_blocks_new_credit_but_not_repayment() {
+    let s = setup();
+    open_default(&s);
+    s.voucher
+        .redeem(&s.farmer, &s.dealer, &(10 * USDC), &invoice(&s.env));
+    s.voucher.pause();
+    let paused = soroban_sdk::Error::from_contract_error(100);
+    assert_eq!(
+        s.voucher
+            .try_redeem(&s.farmer, &s.dealer, &USDC, &invoice(&s.env)),
+        Err(Ok(paused))
+    );
+    let exp = s.env.ledger().timestamp() + DAY;
+    assert_eq!(
+        s.voucher
+            .try_open_credit(&Address::generate(&s.env), &USDC, &0, &exp),
+        Err(Ok(paused))
+    );
+    s.voucher.repay(&s.dealer, &s.farmer, &(5 * USDC));
+}

@@ -45,6 +45,17 @@ pub struct RepaymentApplied {
     pub interest: i128,
 }
 
+/// A direct repayment from a wallet, before harvest. Followed by `RepaymentApplied`.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DirectRepayment {
+    #[topic]
+    pub farmer: Address,
+    #[topic]
+    pub payer: Address,
+    pub amount: i128,
+}
+
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WrittenOff {

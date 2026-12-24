@@ -21,6 +21,8 @@ pub struct Lot {
     pub id: u64,
     pub buyer: Address,
     pub crop: Symbol,
+    /// Coop levy, fixed when the lot is opened. Later `set_levy` calls do not change it.
+    pub levy_bps: u32,
     /// Token units per kilogram.
     pub price_per_kg: i128,
     pub total_kg: i128,
@@ -41,7 +43,6 @@ pub struct Delivery {
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SettlementKey {
-    Admin,
     Token,
     Voucher,
     Pool,
@@ -50,6 +51,7 @@ pub enum SettlementKey {
     NextLotId,
     Lot(u64),
     Deliveries(u64),
+    Held(Address),
 }
 
 pub fn bump_instance(env: &Env) {
@@ -63,10 +65,6 @@ fn instance_addr(env: &Env, key: &SettlementKey) -> Address {
         .instance()
         .get(key)
         .expect("address set in constructor")
-}
-
-pub fn admin(env: &Env) -> Address {
-    instance_addr(env, &SettlementKey::Admin)
 }
 
 pub fn token(env: &Env) -> Address {
@@ -126,4 +124,28 @@ pub fn set_deliveries(env: &Env, id: u64, v: &Vec<Delivery>) {
     let p = env.storage().persistent();
     p.set(&key, v);
     p.extend_ttl(&key, PERSISTENT_BUMP_THRESHOLD, PERSISTENT_BUMP_TO);
+}
+
+/// Money held for an account whose payout transfer failed.
+pub fn held(env: &Env, account: &Address) -> i128 {
+    let key = SettlementKey::Held(account.clone());
+    let p = env.storage().persistent();
+    match p.get::<_, i128>(&key) {
+        Some(v) => {
+            p.extend_ttl(&key, PERSISTENT_BUMP_THRESHOLD, PERSISTENT_BUMP_TO);
+            v
+        }
+        None => 0,
+    }
+}
+
+pub fn set_held(env: &Env, account: &Address, v: i128) {
+    let key = SettlementKey::Held(account.clone());
+    let p = env.storage().persistent();
+    if v == 0 {
+        p.remove(&key);
+    } else {
+        p.set(&key, &v);
+        p.extend_ttl(&key, PERSISTENT_BUMP_THRESHOLD, PERSISTENT_BUMP_TO);
+    }
 }

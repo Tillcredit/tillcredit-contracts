@@ -9,11 +9,12 @@ mod error;
 mod events;
 mod storage;
 
-use soroban_sdk::{contract, contractimpl, panic_with_error, token, Address, Env};
+use soroban_sdk::{contract, contractimpl, panic_with_error, token, Address, BytesN, Env};
 
 pub use error::PoolError;
 use events::{Deposited, Disbursed, LossRecorded, Repaid, Withdrawn};
 use storage::PoolKey;
+use tillcredit_governance::{self as governance, Governance, PendingUpgrade};
 
 #[contract]
 pub struct CreditPool;
@@ -22,33 +23,38 @@ pub struct CreditPool;
 impl CreditPool {
     pub fn __constructor(env: Env, admin: Address, token: Address) {
         let s = env.storage().instance();
-        s.set(&PoolKey::Admin, &admin);
+        governance::init(&env, &admin);
         s.set(&PoolKey::Token, &token);
         s.set(&PoolKey::TotalShares, &0i128);
         s.set(&PoolKey::Outstanding, &0i128);
+        s.set(&PoolKey::Liquid, &0i128);
         storage::bump_instance(&env);
     }
 
     /// One-time wiring of the input-voucher contract, the only address allowed to draw funds.
     pub fn set_voucher(env: Env, voucher: Address) {
         storage::bump_instance(&env);
-        Self::admin(env.clone()).require_auth();
+        governance::require_admin(&env);
         if env.storage().instance().has(&PoolKey::Voucher) {
             panic_with_error!(&env, PoolError::VoucherAlreadySet);
         }
         env.storage().instance().set(&PoolKey::Voucher, &voucher);
     }
 
-    /// Deposit `amount` of the pool token. Returns shares minted.
+    /// Deposit `amount` of the pool token. Returns shares minted. Blocked while paused.
     pub fn deposit(env: Env, funder: Address, amount: i128) -> i128 {
         storage::bump_instance(&env);
+        governance::require_not_paused(&env);
         funder.require_auth();
         if amount <= 0 {
             panic_with_error!(&env, PoolError::InvalidAmount);
         }
         let total_shares = storage::total_shares(&env);
         let total_assets = Self::total_assets(env.clone());
-        let shares = if total_shares == 0 || total_assets == 0 {
+        if total_shares > 0 && total_assets == 0 {
+            panic_with_error!(&env, PoolError::PoolDepleted);
+        }
+        let shares = if total_shares == 0 {
             amount
         } else {
             amount * total_shares / total_assets
@@ -63,6 +69,7 @@ impl CreditPool {
             &amount,
         );
 
+        storage::set_liquid(&env, storage::liquid(&env) + amount);
         storage::set_total_shares(&env, total_shares + shares);
         storage::set_shares(&env, &funder, storage::shares(&env, &funder) + shares);
         Deposited {
@@ -74,7 +81,8 @@ impl CreditPool {
         shares
     }
 
-    /// Burn `shares` and pay out their current value. Limited by liquid funds.
+    /// Burn `shares` and pay out their current value. Limited by liquid funds. Never paused:
+    /// funders can always leave with what is free.
     pub fn withdraw(env: Env, funder: Address, shares: i128) -> i128 {
         storage::bump_instance(&env);
         funder.require_auth();
@@ -91,6 +99,7 @@ impl CreditPool {
             panic_with_error!(&env, PoolError::InsufficientLiquidity);
         }
 
+        storage::set_liquid(&env, storage::liquid(&env) - amount);
         storage::set_total_shares(&env, total_shares - shares);
         storage::set_shares(&env, &funder, owned - shares);
         token::Client::new(&env, &storage::token(&env)).transfer(
@@ -108,8 +117,10 @@ impl CreditPool {
     }
 
     /// Pay an approved dealer on behalf of a farmer. Voucher contract only.
+    /// Blocked while paused.
     pub fn disburse(env: Env, dealer: Address, amount: i128) {
         storage::bump_instance(&env);
+        governance::require_not_paused(&env);
         Self::require_voucher(&env);
         if amount <= 0 {
             panic_with_error!(&env, PoolError::InvalidAmount);
@@ -122,11 +133,13 @@ impl CreditPool {
             &dealer,
             &amount,
         );
+        storage::set_liquid(&env, storage::liquid(&env) - amount);
         storage::set_outstanding(&env, storage::outstanding(&env) + amount);
         Disbursed { dealer, amount }.publish(&env);
     }
 
-    /// Record a repayment whose tokens have already been transferred in. Voucher contract only.
+    /// Book a repayment whose tokens have already been transferred in. Voucher contract only.
+    /// The pool checks its own token balance, so an unfunded repayment is rejected.
     pub fn record_repayment(env: Env, principal: i128, interest: i128) {
         storage::bump_instance(&env);
         Self::require_voucher(&env);
@@ -137,6 +150,11 @@ impl CreditPool {
         if principal > outstanding {
             panic_with_error!(&env, PoolError::ExceedsOutstanding);
         }
+        let liquid = storage::liquid(&env) + principal + interest;
+        if Self::token_balance(&env) < liquid {
+            panic_with_error!(&env, PoolError::RepaymentNotReceived);
+        }
+        storage::set_liquid(&env, liquid);
         storage::set_outstanding(&env, outstanding - principal);
         Repaid {
             principal,
@@ -164,8 +182,10 @@ impl CreditPool {
         Self::liquid(env.clone()) + storage::outstanding(&env)
     }
 
+    /// Funds free to lend or withdraw. Counts only booked deposits and repayments, so tokens
+    /// sent straight to the contract cannot move the share price.
     pub fn liquid(env: Env) -> i128 {
-        token::Client::new(&env, &storage::token(&env)).balance(&env.current_contract_address())
+        storage::liquid(&env)
     }
 
     pub fn outstanding(env: Env) -> i128 {
@@ -184,16 +204,19 @@ impl CreditPool {
         storage::token(&env)
     }
 
-    pub fn admin(env: Env) -> Address {
-        storage::admin(&env)
-    }
-
     pub fn voucher(env: Env) -> Option<Address> {
         env.storage().instance().get(&PoolKey::Voucher)
     }
 }
 
+#[contractimpl(contracttrait)]
+impl Governance for CreditPool {}
+
 impl CreditPool {
+    fn token_balance(env: &Env) -> i128 {
+        token::Client::new(env, &storage::token(env)).balance(&env.current_contract_address())
+    }
+
     fn require_voucher(env: &Env) {
         match env
             .storage()

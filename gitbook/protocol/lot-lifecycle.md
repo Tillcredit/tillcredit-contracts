@@ -21,7 +21,9 @@
 Rules the contract enforces:
 
 * A lot holds at most **200** farmers (`TooManyDeliveries`).
-* `pay_lot` fails on an empty lot (`LotEmpty`), and the buyer must sign it.
+* `pay_lot` fails on an empty lot (`LotEmpty`) or if the total is not the one the buyer agreed to
+  (`TotalMismatch`), and the buyer must sign it.
+* A payout the token refuses is held for that farmer to `claim`. The lot still settles.
 * The amount due is `total_kg × price_per_kg`, fixed when the buyer pays.
 * `distribute` only moves forward. A farmer can't be paid twice, and the order of farmers
   is fixed by the order their deliveries were recorded.
