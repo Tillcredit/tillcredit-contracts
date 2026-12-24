@@ -11,4 +11,8 @@ pub enum PoolError {
     InsufficientLiquidity = 5,
     ZeroShares = 6,
     ExceedsOutstanding = 7,
+    /// The voucher reported a repayment whose tokens are not in the pool.
+    RepaymentNotReceived = 8,
+    /// Every asset was written off while shares still exist; new deposits would be diluted.
+    PoolDepleted = 9,
 }
