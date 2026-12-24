@@ -63,7 +63,7 @@ log "Wire contracts"
 invoke "$POOL" admin -- set_voucher --voucher "$VOUCHER" >/dev/null
 invoke "$VOUCHER" admin -- set_settlement --settlement "$SETTLEMENT" >/dev/null
 
-log "Seed: admin first deposit (closes share-inflation gap), funder deposit, dealer"
+log "Seed: admin first deposit, funder deposit, dealer"
 invoke "$POOL" admin -- deposit --funder "$(addr admin)" --amount $((100 * UNIT)) >/dev/null
 invoke "$POOL" funder -- deposit --funder "$(addr funder)" --amount $((10000 * UNIT)) >/dev/null
 invoke "$VOUCHER" admin -- approve_dealer --dealer "$(addr dealer)" >/dev/null

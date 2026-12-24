@@ -38,7 +38,7 @@ for i in $(seq 1 "$N"); do
   echo "  farmer $i ready" >&2
 done
 
-inv "$SETTLEMENT" buyer -- pay_lot --lot_id "$LOT" >/dev/null 2>&1
+inv "$SETTLEMENT" buyer -- pay_lot --lot_id "$LOT" --expected_total $((N * 500 * 4500000)) >/dev/null 2>&1
 echo "lot paid; simulating distribute for $N farmers with debt:" >&2
 inv "$SETTLEMENT" admin --cost --send=no -- distribute --lot_id "$LOT" --max "$N" 2>&1 | tail -25
 inv "$SETTLEMENT" admin -- distribute --lot_id "$LOT" --max "$N" 2>&1 | grep -E "🔗|error" || true
