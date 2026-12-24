@@ -2,10 +2,12 @@
 resolver = "2"
 members = [
   "contracts/*",
+  "crates/*",
 ]
 
 [workspace.dependencies]
 soroban-sdk = "30.0.0"
+tillcredit-governance = { path = "crates/governance" }
 
 [profile.release]
 opt-level = "z"
