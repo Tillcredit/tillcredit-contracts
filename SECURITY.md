@@ -31,8 +31,19 @@ These are known and by design:
   delivery weights. A malicious admin can misreport kilograms. Weights are off-chain facts.
 - The **buyer** must pay the full lot. TillCredit doesn't enforce sale contracts off-chain.
 - **Interest** is a flat fee in basis points, capped at 50%.
-- **First-depositor share inflation:** an early funder could donate tokens straight to the
-  pool to skew the share price for the next funder. The deploy script closes this gap by
-  having the admin make the first deposit (100 TUSDC) before the pool is shared.
+- **Upgrades** need 3 days' public notice. Funds already lent out cannot leave in that window.
+
+## Fixed in v0.2.0
+
+Found in our own review of v0.1.0. Each one has a regression test.
+
+| Problem in v0.1.0 | Fix |
+|---|---|
+| One farmer who could not receive the token made `distribute` fail forever, locking the whole lot | Failed payouts are held for `claim` and the batch continues |
+| `pay_lot` charged whatever the lot total was when it ran, so a late delivery could raise the bill | The buyer passes `expected_total` |
+| `set_levy` changed the levy on lots the buyer had already paid | The levy is fixed when the lot opens |
+| Tokens sent straight to the pool moved the share price | The pool counts only booked funds |
+| The pool booked a repayment without checking that the tokens arrived | It checks its balance first |
+| No pause, admin rotation or upgrade path | `crates/governance`, with a 3-day upgrade delay |
 
 Report app and indexer issues in their own repos.
