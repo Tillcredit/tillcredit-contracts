@@ -12,9 +12,16 @@ mod storage;
 use soroban_sdk::{contract, contractimpl, panic_with_error, token, Address, BytesN, Env};
 
 pub use error::PoolError;
-use events::{Deposited, Disbursed, LossRecorded, Repaid, Withdrawn};
+use events::{
+    Deposited, Disbursed, LossRecorded, Repaid, WithdrawalFilled, WithdrawalQueued,
+    WithdrawalReturned, Withdrawn,
+};
 use storage::PoolKey;
+pub use storage::{Queue, Ticket};
 use tillcredit_governance::{self as governance, Governance, PendingUpgrade};
+
+/// Queued withdrawals handled per `process_withdrawals` call, to stay inside transaction limits.
+pub const MAX_QUEUE_BATCH: u32 = 10;
 
 #[contract]
 pub struct CreditPool;
@@ -81,8 +88,8 @@ impl CreditPool {
         shares
     }
 
-    /// Burn `shares` and pay out their current value. Limited by liquid funds. Never paused:
-    /// funders can always leave with what is free.
+    /// Burn `shares` and pay out their current value. Limited by `available`, so nobody can jump
+    /// ahead of the withdrawal queue. Never paused: funders can always leave with what is free.
     pub fn withdraw(env: Env, funder: Address, shares: i128) -> i128 {
         storage::bump_instance(&env);
         funder.require_auth();
@@ -95,7 +102,7 @@ impl CreditPool {
         }
         let total_shares = storage::total_shares(&env);
         let amount = shares * Self::total_assets(env.clone()) / total_shares;
-        if amount > Self::liquid(env.clone()) {
+        if amount > Self::available(env.clone()) {
             panic_with_error!(&env, PoolError::InsufficientLiquidity);
         }
 
@@ -116,8 +123,127 @@ impl CreditPool {
         amount
     }
 
-    /// Pay an approved dealer on behalf of a farmer. Voucher contract only.
-    /// Blocked while paused.
+    /// Join the withdrawal queue when the money is lent out. Locks `shares` and returns a ticket
+    /// id. Queued shares keep earning and keep taking losses until they are paid. While anyone is
+    /// waiting, their money is not lent out again. Never paused.
+    pub fn request_withdrawal(env: Env, funder: Address, shares: i128) -> u64 {
+        storage::bump_instance(&env);
+        funder.require_auth();
+        if shares <= 0 {
+            panic_with_error!(&env, PoolError::InvalidAmount);
+        }
+        let owned = storage::shares(&env, &funder);
+        if shares > owned {
+            panic_with_error!(&env, PoolError::InsufficientShares);
+        }
+        if Self::value_of(&env, shares) == 0 {
+            panic_with_error!(&env, PoolError::NothingToWithdraw);
+        }
+        let mut queue = storage::queue(&env);
+        let id = queue.tail;
+        queue.tail += 1;
+        queue.shares += shares;
+        storage::set_queue(&env, &queue);
+        storage::set_shares(&env, &funder, owned - shares);
+        storage::set_ticket(
+            &env,
+            id,
+            &Ticket {
+                funder: funder.clone(),
+                shares,
+            },
+        );
+        WithdrawalQueued { id, funder, shares }.publish(&env);
+        id
+    }
+
+    /// Leave the queue. Returns the shares that were still waiting to the funder.
+    pub fn cancel_withdrawal(env: Env, id: u64) -> i128 {
+        storage::bump_instance(&env);
+        let ticket = match storage::ticket(&env, id) {
+            Some(t) => t,
+            None => panic_with_error!(&env, PoolError::TicketNotFound),
+        };
+        ticket.funder.require_auth();
+        let mut queue = storage::queue(&env);
+        queue.shares -= ticket.shares;
+        storage::set_queue(&env, &queue);
+        Self::return_ticket(&env, id, &ticket);
+        ticket.shares
+    }
+
+    /// Pay waiting withdrawals from liquid funds, oldest first, at today's share price. The
+    /// oldest is paid in part if there is not enough for all of it. Looks at up to `max` tickets
+    /// (capped at `MAX_QUEUE_BATCH`). Anyone may call it: money can only go to the funder on the
+    /// ticket. A funder the token refuses to pay gets their shares back, so one bad account never
+    /// blocks the queue. Never paused. Returns the shares still waiting.
+    pub fn process_withdrawals(env: Env, max: u32) -> i128 {
+        storage::bump_instance(&env);
+        if max == 0 {
+            panic_with_error!(&env, PoolError::InvalidAmount);
+        }
+        let token = token::Client::new(&env, &storage::token(&env));
+        let mut queue = storage::queue(&env);
+        for _ in 0..max.min(MAX_QUEUE_BATCH) {
+            let liquid = storage::liquid(&env);
+            if queue.head == queue.tail || liquid == 0 {
+                break;
+            }
+            let id = queue.head;
+            let mut ticket = match storage::ticket(&env, id) {
+                Some(t) => t,
+                None => {
+                    queue.head += 1; // cancelled earlier
+                    continue;
+                }
+            };
+            let total_shares = storage::total_shares(&env);
+            let total_assets = Self::total_assets(env.clone());
+            let shares = if Self::value_of(&env, ticket.shares) <= liquid {
+                ticket.shares
+            } else {
+                liquid * total_shares / total_assets
+            };
+            let amount = shares * total_assets / total_shares;
+            if amount == 0 && shares < ticket.shares {
+                break; // not enough liquid funds for even one unit of this ticket
+            }
+            let paid = amount > 0
+                && matches!(
+                    token.try_transfer(&env.current_contract_address(), &ticket.funder, &amount),
+                    Ok(Ok(()))
+                );
+            if !paid {
+                queue.shares -= ticket.shares;
+                queue.head += 1;
+                Self::return_ticket(&env, id, &ticket);
+                continue;
+            }
+            storage::set_liquid(&env, liquid - amount);
+            storage::set_total_shares(&env, total_shares - shares);
+            queue.shares -= shares;
+            ticket.shares -= shares;
+            if ticket.shares == 0 {
+                storage::remove_ticket(&env, id);
+                queue.head += 1;
+            } else {
+                storage::set_ticket(&env, id, &ticket);
+            }
+            WithdrawalFilled {
+                id,
+                funder: ticket.funder,
+                amount,
+                shares,
+                shares_left: ticket.shares,
+            }
+            .publish(&env);
+        }
+        storage::set_queue(&env, &queue);
+        queue.shares
+    }
+
+    /// Pay an approved dealer on behalf of a farmer. Voucher contract only. Limited by
+    /// `available`: funders who asked to leave are served before new loans. Blocked while paused.
     pub fn disburse(env: Env, dealer: Address, amount: i128) {
         storage::bump_instance(&env);
         governance::require_not_paused(&env);
@@ -125,7 +251,7 @@ impl CreditPool {
         if amount <= 0 {
             panic_with_error!(&env, PoolError::InvalidAmount);
         }
-        if amount > Self::liquid(env.clone()) {
+        if amount > Self::available(env.clone()) {
             panic_with_error!(&env, PoolError::InsufficientLiquidity);
         }
         token::Client::new(&env, &storage::token(&env)).transfer(
@@ -182,7 +308,22 @@ impl CreditPool {
         Self::liquid(env.clone()) + storage::outstanding(&env)
     }
 
-    /// Funds free to lend or withdraw. Counts only booked deposits and repayments, so tokens
+    /// Liquid funds not owed to the withdrawal queue: what can be lent or withdrawn right now.
+    pub fn available(env: Env) -> i128 {
+        let reserved = Self::value_of(&env, storage::queue(&env).shares);
+        (storage::liquid(&env) - reserved).max(0)
+    }
+
+    pub fn withdrawal_queue(env: Env) -> Queue {
+        storage::queue(&env)
+    }
+
+    /// A waiting withdrawal, or `None` once it is paid or cancelled.
+    pub fn withdrawal_ticket(env: Env, id: u64) -> Option<Ticket> {
+        storage::ticket(&env, id)
+    }
+
+    /// Tokens the pool holds, including any owed to the queue. Counts only booked deposits and repayments, so tokens
     /// sent straight to the contract cannot move the share price.
     pub fn liquid(env: Env) -> i128 {
         storage::liquid(&env)
@@ -196,6 +337,7 @@ impl CreditPool {
         storage::total_shares(&env)
     }
 
+    /// Shares `funder` can use. Shares waiting in the withdrawal queue are not included.
     pub fn shares_of(env: Env, funder: Address) -> i128 {
         storage::shares(&env, &funder)
     }
@@ -213,6 +355,28 @@ impl CreditPool {
 impl Governance for CreditPool {}
 
 impl CreditPool {
+    /// Current value of `shares`, floored.
+    fn value_of(env: &Env, shares: i128) -> i128 {
+        let total_shares = storage::total_shares(env);
+        if total_shares == 0 {
+            return 0;
+        }
+        shares * Self::total_assets(env.clone()) / total_shares
+    }
+
+    /// Drop a ticket and unlock its shares. The caller updates the queue totals.
+    fn return_ticket(env: &Env, id: u64, ticket: &Ticket) {
+        storage::remove_ticket(env, id);
+        let owned = storage::shares(env, &ticket.funder);
+        storage::set_shares(env, &ticket.funder, owned + ticket.shares);
+        WithdrawalReturned {
+            id,
+            funder: ticket.funder.clone(),
+            shares: ticket.shares,
+        }
+        .publish(env);
+    }
+
     fn token_balance(env: &Env) -> i128 {
         token::Client::new(env, &storage::token(env)).balance(&env.current_contract_address())
     }

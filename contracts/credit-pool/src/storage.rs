@@ -15,6 +15,32 @@ pub enum PoolKey {
     /// Tokens the pool has booked as its own. Direct transfers are not counted.
     Liquid,
     Shares(Address),
+    /// Id of the oldest withdrawal that may still be waiting.
+    QueueHead,
+    /// Id the next queued withdrawal will get.
+    QueueTail,
+    /// Shares locked in the queue.
+    QueuedShares,
+    Ticket(u64),
+}
+
+/// A withdrawal waiting for repayments to come in.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Ticket {
+    pub funder: Address,
+    /// Shares still to be paid. Priced when they are paid, not when they were queued.
+    pub shares: i128,
+}
+
+/// The withdrawal queue at a glance.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Queue {
+    /// Tickets with `head <= id < tail` may be waiting. Cancelled ones leave gaps.
+    pub head: u64,
+    pub tail: u64,
+    pub shares: i128,
 }
 
 pub fn bump_instance(env: &Env) {
@@ -84,4 +110,43 @@ pub fn set_shares(env: &Env, funder: &Address, v: i128) {
         p.set(&key, &v);
         p.extend_ttl(&key, PERSISTENT_BUMP_THRESHOLD, PERSISTENT_BUMP_TO);
     }
+}
+
+// Queue keys were added in v0.3.0. A pool upgraded from v0.2.0 has none of them, which reads as
+// an empty queue.
+pub fn queue(env: &Env) -> Queue {
+    let s = env.storage().instance();
+    Queue {
+        head: s.get(&PoolKey::QueueHead).unwrap_or(0),
+        tail: s.get(&PoolKey::QueueTail).unwrap_or(0),
+        shares: s.get(&PoolKey::QueuedShares).unwrap_or(0),
+    }
+}
+
+pub fn set_queue(env: &Env, q: &Queue) {
+    let s = env.storage().instance();
+    s.set(&PoolKey::QueueHead, &q.head);
+    s.set(&PoolKey::QueueTail, &q.tail);
+    s.set(&PoolKey::QueuedShares, &q.shares);
+}
+
+pub fn ticket(env: &Env, id: u64) -> Option<Ticket> {
+    let key = PoolKey::Ticket(id);
+    let p = env.storage().persistent();
+    let t = p.get::<_, Ticket>(&key);
+    if t.is_some() {
+        p.extend_ttl(&key, PERSISTENT_BUMP_THRESHOLD, PERSISTENT_BUMP_TO);
+    }
+    t
+}
+
+pub fn set_ticket(env: &Env, id: u64, t: &Ticket) {
+    let key = PoolKey::Ticket(id);
+    let p = env.storage().persistent();
+    p.set(&key, t);
+    p.extend_ttl(&key, PERSISTENT_BUMP_THRESHOLD, PERSISTENT_BUMP_TO);
+}
+
+pub fn remove_ticket(env: &Env, id: u64) {
+    env.storage().persistent().remove(&PoolKey::Ticket(id));
 }

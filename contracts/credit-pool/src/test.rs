@@ -296,3 +296,6 @@ fn upgrade_waits_for_the_timelock() {
     s.pool.cancel_upgrade();
     assert_eq!(s.pool.pending_upgrade(), None);
 }
+
+mod properties;
+mod queue;
