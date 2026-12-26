@@ -24,6 +24,55 @@ not exist.
 | 8c | Funder waits in line for money that is lent out | `credit_pool.request_withdrawal`, then anyone calls `credit_pool.process_withdrawals` |
 | 9 | Admin writes off a defaulted line after the season | `input_voucher.write_off` → `credit_pool.record_loss` |
 
+### A farmer buys inputs
+
+```mermaid
+sequenceDiagram
+    actor F as Farmer
+    participant V as input-voucher
+    participant P as credit-pool
+    participant T as USDC token
+    actor D as Dealer
+    F->>V: redeem(farmer, dealer, amount, invoice)
+    Note over V: farmer signed, dealer approved,<br/>line open and within limit
+    V->>P: disburse(dealer, amount)
+    Note over P: caller must be the voucher,<br/>amount within available()
+    P->>T: transfer(pool, dealer, amount)
+    T-->>D: USDC
+    Note over V: debt grows by amount + fee
+```
+
+### A harvest is sold and settled
+
+```mermaid
+sequenceDiagram
+    actor B as Buyer
+    actor A as Anyone
+    participant S as harvest-settlement
+    participant V as input-voucher
+    participant P as credit-pool
+    participant T as USDC token
+    B->>S: pay_lot(lot_id, expected_total)
+    Note over S: buyer signed, total unchanged
+    S->>T: transfer(buyer, settlement, total)
+    loop until every farmer is paid, 10 per call
+        A->>S: distribute(lot_id, max)
+        loop each farmer in the batch
+            S->>V: debt_of(farmer)
+            opt farmer has debt
+                S->>T: transfer(settlement, pool, repaid)
+                S->>V: apply_repayment(farmer, repaid)
+                Note over V: caller must be the settlement
+                V->>P: record_repayment(principal, interest)
+                Note over P: caller must be the voucher,<br/>tokens must have arrived
+            end
+            S->>T: transfer(settlement, farmer, rest)
+            Note over S: if this fails, the money is held<br/>until claim(farmer)
+        end
+        S->>T: transfer(settlement, treasury, levy)
+    end
+```
+
 ## 2. Contracts and responsibilities
 
 | Contract | Owns | Holds funds? |
@@ -238,6 +287,22 @@ enum SettlementKey { Token, Voucher, Pool, Treasury, LevyBps, NextLotId, Lot(u64
   caps contract events at 16,384 bytes per transaction, so one transaction holds at most 14.
   This is why payment and distribution are separate steps: the buyer signs once, and the
   payout runs in as many batches as needed.
+
+Heaviest `distribute` calls, measured on the release wasm with a full 200-farmer lot. Every farmer
+in the batch is in debt and still has money left over, and the batch of 10 also closes the lot
+(`contracts/harvest-settlement/tests/limits.rs`; CI fails if less than 25% of the event limit is free):
+
+| | 1 farmer | 5 farmers | 10 farmers | Testnet limit | Used by 10 |
+|---|---|---|---|---|---|
+| Event bytes | 1,344 | 5,776 | 11,452 | 16,384 | 70% |
+| Instructions (million) | 5.3 | 20.2 | 39.0 | 400 | 10% |
+| Footprint entries | 24 | 52 | 87 | 400 | 22% |
+| Write entries | 8 | 20 | 35 | 200 | 18% |
+| Write bytes | 2,452 | 6,052 | 10,556 | 132,096 | 8% |
+
+Each figure is the higher of two runs: farmers who can receive the token, and farmers who can't, so
+their payouts are held. Limits were read from testnet on 26 December 2026. The figures come from the
+local Soroban host, so a real transaction can differ slightly.
 
 Lot lifecycle: `Open` → (`pay_lot`) → `Paid` → (`distribute` until cursor = deliveries) → `Settled`.
 `Open` → (`cancel_lot`) → `Cancelled`.

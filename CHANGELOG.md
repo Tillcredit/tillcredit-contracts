@@ -14,9 +14,11 @@ notice, keeping their addresses, balances and history.
   approve dealers, change fees, write off debt, pause, upgrade or change the admin.
 - An upgrade test that starts a season on the exact v0.2.0 code from testnet, upgrades mid-season and
   finishes it.
+- The heaviest payout batches are measured against testnet limits in CI, and a batch of 10 leaves 30% of
+  the tightest one free. Sequence diagrams in the spec.
 - Property tests on the share maths: random sequences must keep the books balanced, and only a
   recorded loss may lower the share price.
-- `scripts/upgrade-testnet.sh` and `scripts/smoke-queue.sh`. 78 tests in total.
+- `scripts/upgrade-testnet.sh` and `scripts/smoke-queue.sh`. 80 tests in total.
 
 ### Changed
 

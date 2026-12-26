@@ -41,6 +41,8 @@ jobs:
         run: stellar contract build
       - name: upgrade a live v0.2.0 season to this build
         run: cargo test -p harvest-settlement --test upgrade -- --ignored
+      - name: heaviest payout batches stay within network limits
+        run: cargo test -p harvest-settlement --test limits -- --ignored --nocapture
       - name: report sizes
         run: ls -l target/wasm32v1-none/release/*.wasm
       - uses: actions/upload-artifact@v7

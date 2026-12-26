@@ -28,7 +28,7 @@ These are the parts you still have to trust.
 
 | Limit | Value | Effect on TillCredit |
 | --- | --- | --- |
-| Contract events per transaction | 16,384 bytes | A farmer with debt emits about 1,108 bytes of events, so one transaction can pay at most 14. Settlement is therefore split into `pay_lot` plus `distribute` in batches of **10**. |
+| Contract events per transaction | 16,384 bytes | A farmer with debt emits about 1,108 bytes of events, so one transaction can pay at most 14. Settlement is therefore split into `pay_lot` plus `distribute` in batches of **10**, which leaves 30% free in the heaviest case. |
 | Deliveries per lot | 200 (contract constant) | Keeps the deliveries entry small (about 60 bytes per farmer). |
 | RPC event retention | about 7 days on public testnet RPC | The indexer must start within a week of deployment, or backfill from archives (open issue). |
 
