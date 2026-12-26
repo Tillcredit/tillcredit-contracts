@@ -30,6 +30,16 @@ The full machine-readable description is at `/v1/openapi.json` (OpenAPI 3.1).
 
 The pool's withdrawal queue, waiting entries first. `status` is `waiting`, `paid` or `returned`.
 
+## GET /v2/activity and /v2/lots
+
+The whole history in pages, newest first: `{"items": [...], "next_cursor": "..."}`. Send
+`next_cursor` back as `?cursor=` until it is `null`. `limit` is 1 to 200, 20 by default. Lots also
+take `buyer` and `status`.
+
+## GET /metrics
+
+Prometheus metrics: ingest lag, events by name, RPC errors, latency and mismatches.
+
 ## GET /v1/export
 
 Every event as JSON Lines. An empty indexer database restores itself from a daily copy of this.
