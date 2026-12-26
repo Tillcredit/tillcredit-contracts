@@ -29,7 +29,17 @@ transaction confirms.
 
 ## Withdraw
 
-Type a number of shares under **Withdraw** and press **Withdraw**. You can only take out
-money that isn't lent out right now. During the growing season, much of the pool may be
-with farmers until harvest. If so, the app shows the message "The pool does not have enough
-free funds right now."
+Type an amount under **Withdraw** and press **Withdraw**. **Free in pool now** shows how much can
+leave right away. During the growing season, much of the pool may be with farmers until harvest.
+
+### Waiting in line
+
+If you ask for more than is free, the button changes to **Wait in line**:
+
+1. Your shares are locked and you get a place in the queue, shown under **Waiting to withdraw**.
+2. As farmers repay, press **Pay waiting funders**. Anyone can press it, and the oldest request is
+   paid first. You may be paid in parts.
+3. Press **Cancel** to leave the line and get the unpaid shares back.
+
+You are paid the share price of the day the money leaves, so you still earn fees and still share
+losses while you wait. Money owed to people in line is not lent out again.

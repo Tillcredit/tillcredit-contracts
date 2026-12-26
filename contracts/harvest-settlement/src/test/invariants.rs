@@ -34,7 +34,13 @@ fn check(s: &Setup, farmers: &[Address], funders: &[Address], lots: &[u64], at: 
         "pool tokens {at}"
     );
     let shares: i128 = funders.iter().map(|f| s.pool.shares_of(f)).sum();
-    assert_eq!(s.pool.total_shares(), shares, "shares {at}");
+    let q = s.pool.withdrawal_queue();
+    let queued: i128 = (q.head..q.tail)
+        .filter_map(|id| s.pool.withdrawal_ticket(&id))
+        .map(|t| t.shares)
+        .sum();
+    assert_eq!(q.shares, queued, "queued shares {at}");
+    assert_eq!(s.pool.total_shares(), shares + queued, "shares {at}");
 
     // Settlement holds exactly the unpaid part of paid lots, plus held payouts.
     let mut owed: i128 = farmers.iter().map(|f| s.settlement.held(f)).sum();
@@ -74,7 +80,7 @@ fn run(seed: u64, steps: u32) -> usize {
         let farmer = farmers[rng.next(farmers.len() as u64) as usize].clone();
         let funder = funders[rng.next(funders.len() as u64) as usize].clone();
         let amount = 1 + rng.next(400 * USDC as u64) as i128;
-        let op = rng.next(12);
+        let op = rng.next(15);
         // Calls may be refused; a refusal must leave the books unchanged too.
         match op {
             0 => {
@@ -109,6 +115,16 @@ fn run(seed: u64, steps: u32) -> usize {
                 if let Some(id) = lots.last() {
                     let _ = s.settlement.try_pay_lot(id, &total(&s, *id));
                 }
+            }
+            12 => {
+                let _ = s.pool.try_request_withdrawal(&funder, &amount);
+            }
+            13 => {
+                let tail = s.pool.withdrawal_queue().tail;
+                let _ = s.pool.try_cancel_withdrawal(&rng.next(tail + 1));
+            }
+            14 => {
+                s.pool.process_withdrawals(&(1 + rng.next(4) as u32));
             }
             _ => {
                 if !lots.is_empty() {

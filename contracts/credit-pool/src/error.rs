@@ -15,4 +15,8 @@ pub enum PoolError {
     RepaymentNotReceived = 8,
     /// Every asset was written off while shares still exist; new deposits would be diluted.
     PoolDepleted = 9,
+    /// The shares are worth nothing, so there is nothing to queue for.
+    NothingToWithdraw = 10,
+    /// No waiting withdrawal has this id: it was paid, cancelled or never existed.
+    TicketNotFound = 11,
 }

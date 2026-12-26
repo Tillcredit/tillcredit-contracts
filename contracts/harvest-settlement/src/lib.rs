@@ -23,7 +23,7 @@ use events::{
 };
 use storage::SettlementKey;
 pub use storage::{Delivery, Lot, LotStatus};
-use tillcredit_governance::{self as governance, Governance, PendingUpgrade};
+use tillcredit_governance::{self as governance, Governance, Operated, PendingUpgrade};
 use voucher::InputVoucherClient;
 
 /// Farmers per lot. Bounds the size of the deliveries entry (about 60 bytes each).
@@ -64,11 +64,11 @@ impl HarvestSettlement {
     }
 
     /// Open a lot for `buyer` at `price_per_kg` (token units per kilogram). Returns the lot id.
-    /// The current levy is fixed into the lot. Blocked while paused.
+    /// The current levy is fixed into the lot. Operator only. Blocked while paused.
     pub fn create_lot(env: Env, buyer: Address, crop: Symbol, price_per_kg: i128) -> u64 {
         storage::bump_instance(&env);
         governance::require_not_paused(&env);
-        governance::require_admin(&env);
+        governance::require_operator(&env);
         if price_per_kg <= 0 {
             panic_with_error!(&env, SettlementError::InvalidAmount);
         }
@@ -104,9 +104,10 @@ impl HarvestSettlement {
     }
 
     /// Record `kg` delivered by `farmer` into an open lot. Repeat deliveries are summed.
+    /// Operator only.
     pub fn record_delivery(env: Env, lot_id: u64, farmer: Address, kg: i128) {
         storage::bump_instance(&env);
-        governance::require_admin(&env);
+        governance::require_operator(&env);
         if kg <= 0 {
             panic_with_error!(&env, SettlementError::InvalidAmount);
         }
@@ -139,9 +140,10 @@ impl HarvestSettlement {
         DeliveryRecorded { lot_id, farmer, kg }.publish(&env);
     }
 
+    /// Drop a lot that has not been paid. Operator only.
     pub fn cancel_lot(env: Env, lot_id: u64) {
         storage::bump_instance(&env);
-        governance::require_admin(&env);
+        governance::require_operator(&env);
         let mut lot = Self::open_lot(&env, lot_id);
         lot.status = LotStatus::Cancelled;
         storage::set_lot(&env, &lot);
@@ -316,6 +318,9 @@ impl HarvestSettlement {
 
 #[contractimpl(contracttrait)]
 impl Governance for HarvestSettlement {}
+
+#[contractimpl(contracttrait)]
+impl Operated for HarvestSettlement {}
 
 impl HarvestSettlement {
     /// Send `amount` to `to`, or keep it for them if the token refuses the transfer.

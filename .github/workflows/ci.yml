@@ -39,6 +39,8 @@ jobs:
       - uses: stellar/stellar-cli@v30.0.1
       - name: build contracts
         run: stellar contract build
+      - name: upgrade a live v0.2.0 season to this build
+        run: cargo test -p harvest-settlement --test upgrade -- --ignored
       - name: report sizes
         run: ls -l target/wasm32v1-none/release/*.wasm
       - uses: actions/upload-artifact@v7

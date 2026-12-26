@@ -6,6 +6,8 @@
 //! - **Two-step admin transfer**: a typo in the new address cannot lose the contract.
 //! - **Pause**: stops new money going in or out on credit. Each contract decides which calls
 //!   it blocks; exits (funder withdrawals, farmer payouts, repayments) are never blocked.
+//! - **Operator** (`Operated`, where a contract has daily work): a separate key for field staff.
+//!   It cannot change dealers, fees, wiring, code or the admin.
 //! - **Timelocked upgrade**: new code is announced on-chain at least `UPGRADE_DELAY` seconds
 //!   before it can run, so funders can read it and leave first.
 
@@ -37,6 +39,7 @@ pub enum GovernanceKey {
     GovPendingAdmin,
     GovPaused,
     GovPendingUpgrade,
+    GovOperator,
 }
 
 #[contracttype]
@@ -59,6 +62,13 @@ pub struct AdminProposed {
 pub struct AdminChanged {
     #[topic]
     pub new_admin: Address,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OperatorChanged {
+    #[topic]
+    pub operator: Address,
 }
 
 #[contractevent]
@@ -104,6 +114,18 @@ pub fn require_admin(env: &Env) {
     admin(env).require_auth();
 }
 
+/// The address that runs daily work. The admin does it until an operator is named.
+pub fn operator(env: &Env) -> Address {
+    env.storage()
+        .instance()
+        .get(&GovernanceKey::GovOperator)
+        .unwrap_or_else(|| admin(env))
+}
+
+pub fn require_operator(env: &Env) {
+    operator(env).require_auth();
+}
+
 pub fn is_paused(env: &Env) -> bool {
     env.storage()
         .instance()
@@ -133,6 +155,24 @@ fn pending(env: &Env) -> PendingUpgrade {
     {
         Some(p) => p,
         None => panic_with_error!(env, GovernanceError::NoPendingUpgrade),
+    }
+}
+
+/// Entry points of the contracts that have daily work to delegate.
+#[contracttrait]
+pub trait Operated {
+    fn operator(env: &Env) -> Address {
+        operator(env)
+    }
+
+    /// Hand daily work to `operator`, replacing the previous one at once. For several people,
+    /// use one Stellar account with several signers. Name the admin to take the work back.
+    fn set_operator(env: &Env, operator: Address) {
+        require_admin(env);
+        env.storage()
+            .instance()
+            .set(&GovernanceKey::GovOperator, &operator);
+        OperatorChanged { operator }.publish(env);
     }
 }
 

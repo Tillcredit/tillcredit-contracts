@@ -33,8 +33,8 @@ contracts on Stellar:
 
 | Contract | Does | Holds funds |
 | --- | --- | --- |
-| [`governance`](crates/governance) | Library, not a contract. Pause, two-step admin transfer and 3-day timelocked upgrades, exported by all three contracts. | No |
-| [`credit-pool`](contracts/credit-pool) | Funder deposits and withdrawals as shares. Pays dealers only when `input-voucher` asks. Tracks outstanding principal and losses. | Yes |
+| [`governance`](crates/governance) | Library, not a contract. Pause, two-step admin transfer, 3-day timelocked upgrades, and a separate operator key for daily work. | No |
+| [`credit-pool`](contracts/credit-pool) | Funder deposits and withdrawals as shares, with a first-in-first-out queue for money that is lent out. Pays dealers only when `input-voucher` asks. Tracks outstanding principal and losses. | Yes |
 | [`input-voucher`](contracts/input-voucher) | Dealer allowlist. Per-farmer season credit lines (limit, flat interest in bps, expiry). Redemption, repayment from harvest or wallet (interest first), write-off, and a lifetime credit history per farmer. | No |
 | [`harvest-settlement`](contracts/harvest-settlement) | Harvest lots with a buyer and a price per kg. Records deliveries. `pay_lot` once, then permissionless `distribute` in batches of 10: levy, then repayment, then payout. A payout that can't be delivered is held for that farmer. | Between `pay_lot` and the last `distribute`, plus held payouts |
 
@@ -60,8 +60,9 @@ Requirements: Rust 1.99.1 (pinned in `rust-toolchain.toml`) and
 ```bash
 git clone https://github.com/Tillcredit/tillcredit-contracts
 cd tillcredit-contracts
-cargo test                    # 63 tests, including randomised whole-protocol runs
+cargo test                    # 77 tests, including randomised whole-protocol runs
 stellar contract build        # wasm in target/wasm32v1-none/release/
+cargo test -p harvest-settlement --test upgrade -- --ignored   # upgrades the live v0.2.0 code to this build
 ./scripts/deploy-testnet.sh   # new identities, TUSDC test asset, deploy, wire, seed; prints ids
 ./scripts/smoke-testnet.sh    # one full season on testnet, checked to the last unit
 ```
@@ -75,12 +76,19 @@ nothing is ever presented as real USDC.
 - **Randomised runs** (`contracts/harvest-settlement/src/test/invariants.rs`) play 1,440 random
   steps across all three contracts. After each step the books must equal the tokens: pool balance,
   total debt, funder shares, and money owed from paid lots.
+- **Property tests** (`contracts/credit-pool/src/test/properties.rs`) try random deposits, loans,
+  losses and queued withdrawals. No call except a recorded loss may lower the share price.
+- **An upgrade test** (`contracts/harvest-settlement/tests/upgrade.rs`) starts a season on the exact
+  v0.2.0 code from testnet, upgrades it, and finishes the season with every balance intact.
 - **A live season** (`scripts/smoke-testnet.sh`) runs on testnet. The transactions are listed in
   [Testnet deployment](gitbook/deployments.md).
 
 What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Testnet deployment (v0.2.0)
+
+v0.3.0 is delivered as an in-place upgrade of these contracts, after its 3-day public notice. See
+[Testnet deployment](gitbook/deployments.md#upgrade-to-v030).
 
 | Contract | ID |
 | --- | --- |

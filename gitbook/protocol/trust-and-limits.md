@@ -7,7 +7,7 @@ These are the parts you still have to trust.
 
 | Party | Trusted to | If they misbehave |
 | --- | --- | --- |
-| Co-op operator (admin) | record true delivery weights, approve honest dealers, open sensible lines | Wrong weights move payout between farmers. Every `delivery_recorded` event names the farmer and the kg, so disputes have a record. |
+| Co-op admin and operator | record true delivery weights, approve honest dealers, open sensible lines | Wrong weights move payout between farmers. Every `delivery_recorded` event names the farmer and the kg, so disputes have a record. |
 | Agro-dealer | hand over real inputs for each redemption | A dealer and farmer could swap goods for cash. Every redemption stores a 32-byte receipt hash, so audits can match invoices. |
 | Buyer | pay the agreed lot | Until `pay_lot`, nothing is paid out. A lot that is never paid can be cancelled. |
 

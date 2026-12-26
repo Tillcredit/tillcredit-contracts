@@ -13,11 +13,13 @@ plain-language message.
 | 2 | `VoucherNotSet` | the pool isn't connected to a voucher yet |
 | 3 | `InvalidAmount` | amount or shares ≤ 0 |
 | 4 | `InsufficientShares` | withdrawing more shares than you own |
-| 5 | `InsufficientLiquidity` | not enough unlent tokens; some are lent out until harvest |
+| 5 | `InsufficientLiquidity` | not enough free tokens; the rest is lent out or owed to waiting funders |
 | 6 | `ZeroShares` | the deposit is too small to mint one share unit |
 | 7 | `ExceedsOutstanding` | repayment or loss larger than the principal lent |
 | 8 | `RepaymentNotReceived` | the repayment tokens are not in the pool |
 | 9 | `PoolDepleted` | every asset was written off, so new deposits would be diluted |
+| 10 | `NothingToWithdraw` | the shares are worth nothing, so there is nothing to wait for |
+| 11 | `TicketNotFound` | this withdrawal was already paid or cancelled |
 
 ### input-voucher
 
@@ -68,6 +70,10 @@ plain-language message.
 | credit-pool | `withdrawn` | funder | amount, shares |
 | credit-pool | `disbursed` | dealer | amount |
 | credit-pool | `repaid` | — | principal, interest |
+| credit-pool | `withdrawal_queued` | id, funder | shares |
+| credit-pool | `withdrawal_filled` | id, funder | amount, shares, shares_left |
+| credit-pool | `withdrawal_returned` | id, funder | shares |
+| input-voucher, harvest-settlement | `operator_changed` | operator | — |
 | credit-pool | `loss_recorded` | — | principal |
 | input-voucher | `dealer_approved` | dealer | — |
 | input-voucher | `dealer_revoked` | dealer | — |

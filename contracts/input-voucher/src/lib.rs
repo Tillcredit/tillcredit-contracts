@@ -20,7 +20,7 @@ use events::{
 use pool::CreditPoolClient;
 use storage::VoucherKey;
 pub use storage::{CreditLine, CreditRecord};
-use tillcredit_governance::{self as governance, Governance, PendingUpgrade};
+use tillcredit_governance::{self as governance, Governance, Operated, PendingUpgrade};
 
 /// Highest fee a line may carry: 5,000 bps = 50%.
 pub const MAX_INTEREST_BPS: u32 = 5_000;
@@ -68,12 +68,12 @@ impl InputVoucher {
         storage::is_dealer(&env, &dealer)
     }
 
-    /// Open a new season line. Fails while the farmer still owes on a previous line,
+    /// Open a new season line. Operator only. Fails while the farmer still owes on a previous line,
     /// or while paused.
     pub fn open_credit(env: Env, farmer: Address, limit: i128, interest_bps: u32, expires_at: u64) {
         storage::bump_instance(&env);
         governance::require_not_paused(&env);
-        governance::require_admin(&env);
+        governance::require_operator(&env);
         if limit <= 0 {
             panic_with_error!(&env, VoucherError::InvalidAmount);
         }
@@ -254,6 +254,9 @@ impl InputVoucher {
 
 #[contractimpl(contracttrait)]
 impl Governance for InputVoucher {}
+
+#[contractimpl(contracttrait)]
+impl Operated for InputVoucher {}
 
 impl InputVoucher {
     /// Split `amount` into interest then principal, update the line, the farmer's record and
