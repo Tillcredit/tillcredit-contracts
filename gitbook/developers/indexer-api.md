@@ -17,10 +17,22 @@ Errors use one shape:
 ## GET /v1/health
 
 ```json
-{ "ok": true, "last_ledger": 6129486, "lag_seconds": 3, "skipped_ledgers": 0 }
+{ "ok": true, "last_ledger": 6129486, "lag_seconds": 3, "skipped_ledgers": 0,
+  "reconciliation": { "checked_at": "2026-12-26T09:25:42Z", "checks": 4, "mismatches": 0 } }
 ```
 
-`ok` is false if the indexer hasn't completed a poll in the last 5 minutes.
+`ok` is false if the indexer hasn't completed a poll in the last 5 minutes. `reconciliation` is the
+last comparison of the index with the contracts: total shares, lent principal and farmers' debts.
+
+The full machine-readable description is at `/v1/openapi.json` (OpenAPI 3.1).
+
+## GET /v1/withdrawals?funder=&status=
+
+The pool's withdrawal queue, waiting entries first. `status` is `waiting`, `paid` or `returned`.
+
+## GET /v1/export
+
+Every event as JSON Lines. An empty indexer database restores itself from a daily copy of this.
 
 ## GET /v1/stats
 

@@ -34,6 +34,36 @@ B had no trustline, which in v0.1.0 would have locked the whole lot.
 | `distribute`: pool gets 200, A gets 196.90, B's 44.10 is held | [`bc2e6445…`](https://stellar.expert/explorer/testnet/tx/bc2e6445a820a89134ff3ff7daef0294f272ca50abefde967a8741405d58efc1) |
 | B opens a trustline and the 44.10 is claimed | [`8e261870…`](https://stellar.expert/explorer/testnet/tx/8e261870d27bb491c1e8bd9867b710b0f5f78f460d0a295d8b31a4719cd08f14) |
 
+## Upgrade to v0.3.0
+
+The upgrade was announced on-chain on 26 December 2026. The contracts refuse to run it before
+**29 December 2026, 09:36 UTC**. Addresses, balances and history stay the same.
+
+| Contract | Announced WASM SHA-256 |
+| --- | --- |
+| credit-pool | `3364235df7854cc0dead3d053f1dc23e867da242a70445768b28560a38bbc6a9` |
+| input-voucher | `673ebfe0c101dad646d3f425da61c47d5cde8f058744b7b52670b3a9261c9434` |
+| harvest-settlement | `538a8e87f1be73cdd0c9195135d5d85b4a34b013d950d9472d741702ccaf15fa` |
+
+Anyone can check it: `stellar contract build` gives the same hashes, and so does the `wasm` job in CI.
+`./scripts/upgrade-testnet.sh status` reads the announcement from the contracts.
+
+v0.3.0 was first run on a separate throwaway deployment, where `scripts/smoke-queue.sh` checked every
+number:
+
+| Step | Transaction |
+| --- | --- |
+| The admin names a field operator | [`b367e884…`](https://stellar.expert/explorer/testnet/tx/b367e8845b97d405464e5300a3792858de9aba9a50b915311bb6a499766cd6ce) |
+| The operator, not the admin, opens a 400 TUSDC line at 10% | [`92b813c9…`](https://stellar.expert/explorer/testnet/tx/92b813c954a428db9c1ce13de11aab17a4cb8da6869817753d50d67368dbb334) |
+| The farmer spends 300 at the dealer | [`c979b76d…`](https://stellar.expert/explorer/testnet/tx/c979b76da76ab0b79388e375f9faae49208f53e9a6eb9c3033e665d2bd3ad120) |
+| A funder with 10,000 shares joins the queue; new loans are now refused | [`12563b0b…`](https://stellar.expert/explorer/testnet/tx/12563b0b70734b5388735fcd1ec86d7379c308afca714fe7cd685af99434bbbb) |
+| They are paid the 9,800 that is free | [`36a66373…`](https://stellar.expert/explorer/testnet/tx/36a6637390f1268c4bbd25dff7a1f8a8ff593129362246aa3344692eb1b83a82) |
+| 300 is repaid: 30 interest and 270 principal | [`4fdacece…`](https://stellar.expert/explorer/testnet/tx/4fdacece9f44b53040ded67cb587b9cf9944c3e0d4c283ff2dd4f16403995e2d) |
+| They are paid the rest, 10,020 in total | [`db4ed0a2…`](https://stellar.expert/explorer/testnet/tx/db4ed0a2da73612eb60a53d1834650f8c0c9da94a60592fb07f46e2b6cc48abd) |
+
+Throwaway contracts: credit-pool [`CAFVRQKKVUGVG5F7UIKEN4LZLQPN3T5DR5Z7A32DCAV2VDB236363WQI`](https://stellar.expert/explorer/testnet/contract/CAFVRQKKVUGVG5F7UIKEN4LZLQPN3T5DR5Z7A32DCAV2VDB236363WQI), input-voucher
+[`CBXWOYDXPJ66F3767A4E2RLOPHR2TZJK3EWZRHM4FRBRE4XJY2GUEVBN`](https://stellar.expert/explorer/testnet/contract/CBXWOYDXPJ66F3767A4E2RLOPHR2TZJK3EWZRHM4FRBRE4XJY2GUEVBN), harvest-settlement [`CBZA4GPD3JEZUK5GCDE7LEX33T53QJDMMMMYXE2L6UJPYIKJNYNZQXTS`](https://stellar.expert/explorer/testnet/contract/CBZA4GPD3JEZUK5GCDE7LEX33T53QJDMMMMYXE2L6UJPYIKJNYNZQXTS).
+
 ## Hosted services
 
 | Service | URL |

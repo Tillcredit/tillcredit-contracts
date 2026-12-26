@@ -13,13 +13,27 @@ All three contracts export the same controls, from the shared crate `crates/gove
 | `apply_upgrade()` | admin | switch to the announced code, at least 3 days later |
 | `pending_upgrade()` | — | the announced hash and its date |
 
+## A separate key for daily work
+
+Since v0.3.0, `input-voucher` and `harvest-settlement` have an operator. `set_operator(address)`,
+signed by the admin, names it; `operator()` shows it. Until one is named, the admin does this work.
+
+| Operator | Admin only |
+| --- | --- |
+| open credit lines | approve and revoke dealers |
+| open and cancel lots, record deliveries | set the levy, write off debt |
+| | pause, upgrade, name an operator or a new admin |
+
+A field officer's phone is easier to lose than a key in a safe. With a stolen operator key, a thief
+can't add their own shop as a dealer and send pool money to it.
+
 ## What a pause does
 
 A pause stops new exposure. It never traps money.
 
 | Blocked | Always works |
 | --- | --- |
-| funder deposits | funder withdrawals, up to the free funds |
+| funder deposits | funder withdrawals, up to the free funds, and the withdrawal queue |
 | new credit lines and purchases | repayments |
 | new lots and buyer payments | farmer payouts and claims |
 

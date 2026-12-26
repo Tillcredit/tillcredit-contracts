@@ -51,3 +51,9 @@ If a farmer can't repay after the season, find them under **Season credit line**
 the debt really can't be recovered.
 
 If a buyer pulls out before paying, press **Cancel lot** on the lot page.
+
+## 7. Give daily work to a field officer
+
+As admin, enter their address under **Field operator** and press **Set for credit lines** and **Set
+for lots**. From then on, that key opens lines and runs lots, and yours can't. Dealers, fees and
+write-offs still need your key. To take the work back, enter your own address.

@@ -43,10 +43,13 @@ Each write returns `TxResult<T> = { hash, value }`.
 
 | Client | Reads | Writes |
 | --- | --- | --- |
-| `tc.pool` | `totalAssets()`, `liquid()`, `outstanding()`, `totalShares()`, `sharesOf(funder)`, `stats()`, `valueOf(shares)` | `deposit(signer, amount)`, `withdraw(signer, shares)` |
-| `tc.voucher` | `admin()`, `isDealer(dealer)`, `debtOf(farmer)`, `creditLine(farmer)` | `approveDealer(admin, dealer)`, `revokeDealer(admin, dealer)`, `openCredit(admin, farmer, limit, interestBps, expiresAt)`, `redeem(farmer, dealer, amount, invoice)`, `writeOff(admin, farmer)` |
-| `tc.settlement` | `lot(id)`, `deliveries(id)`, `held(account)`, `levyBps()`, `admin()`, `lotsFromChain(max)` | `createLot(admin, buyer, crop, pricePerKg)`, `recordDelivery(admin, lotId, farmer, kg)`, `cancelLot(admin, lotId)`, `payLot(buyer, lotId, expectedTotal)`, `claim(signer, account)`, `distribute(signer, lotId, max = 10)` |
+| `tc.pool` | `totalAssets()`, `liquid()`, `available()`, `withdrawalQueue()`, `waiting(queue)`, `outstanding()`, `totalShares()`, `sharesOf(funder)`, `stats()`, `valueOf(shares)` | `deposit(signer, amount)`, `withdraw(signer, shares)`, `requestWithdrawal(signer, shares)`, `cancelWithdrawal(signer, id)`, `processWithdrawals(signer, max = 10)` |
+| `tc.voucher` | `admin()`, `operator()`, `isDealer(dealer)`, `debtOf(farmer)`, `creditLine(farmer)` | `approveDealer(admin, dealer)`, `revokeDealer(admin, dealer)`, `openCredit(admin, farmer, limit, interestBps, expiresAt)`, `redeem(farmer, dealer, amount, invoice)`, `writeOff(admin, farmer)`, `setOperator(admin, operator)` |
+| `tc.settlement` | `lot(id)`, `deliveries(id)`, `held(account)`, `levyBps()`, `admin()`, `operator()`, `lotsFromChain(max)` | `createLot(admin, buyer, crop, pricePerKg)`, `recordDelivery(admin, lotId, farmer, kg)`, `cancelLot(admin, lotId)`, `payLot(buyer, lotId, expectedTotal)`, `claim(signer, account)`, `distribute(signer, lotId, max = 10)`, `setOperator(admin, operator)` |
 | `tc.indexer` | `health()`, `stats()`, `activity(limit)`, `farmer(a)`, `dealers()`, `dealerRedemptions(a)`, `funder(a)`, `lots({buyer, status})`, `lot(id)` | `onboard(address)` |
+
+The queue and operator methods need contracts v0.3.0. On v0.2.0, `withdrawalQueue()` returns `null`,
+`available()` equals `liquid()`, and `operator()` returns the admin.
 
 Token helpers: `balanceOf(cfg, owner)`, `hasTrustline(cfg, account)`,
 `addTrustline(cfg, signer)`, `accountExists(cfg, account)`.
