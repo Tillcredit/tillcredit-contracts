@@ -1,6 +1,6 @@
 # TillCredit Contract Specification
 
-Version 0.2.0 · soroban-sdk 30.0.0 · target `wasm32v1-none`
+Version 0.3.0 · soroban-sdk 30.0.0 · target `wasm32v1-none`
 
 This document is the source of truth for the three TillCredit contracts. Every public
 function below maps to a step in the user flow. If a function is not listed here, it does
@@ -21,7 +21,8 @@ not exist.
 | 8 | Funder takes money out with earned interest | `credit_pool.withdraw` |
 | 7c | Anyone delivers a payout that was held because the transfer failed | `harvest_settlement.claim` |
 | 8b | Farmer, or someone helping them, repays before harvest | `input_voucher.repay` → `credit_pool.record_repayment` |
-| 9 | Coop operator writes off a defaulted line after the season | `input_voucher.write_off` → `credit_pool.record_loss` |
+| 8c | Funder waits in line for money that is lent out | `credit_pool.request_withdrawal`, then anyone calls `credit_pool.process_withdrawals` |
+| 9 | Admin writes off a defaulted line after the season | `input_voucher.write_off` → `credit_pool.record_loss` |
 
 ## 2. Contracts and responsibilities
 
@@ -70,13 +71,17 @@ dev-dependencies.
 ### Storage
 
 ```rust
-enum PoolKey { Token, Voucher, TotalShares, Outstanding, Liquid, Shares(Address) }
+enum PoolKey { Token, Voucher, TotalShares, Outstanding, Liquid, Shares(Address),
+               QueueHead, QueueTail, QueuedShares, Ticket(u64) }  // queue keys: since v0.3.0
+struct Ticket { funder: Address, shares: i128 }
+struct Queue { head: u64, tail: u64, shares: i128 }
 ```
 
 `Token`, `Voucher`, `TotalShares`, `Outstanding`, `Liquid` live in instance storage.
 `Liquid` is the pool's own count of its tokens. Tokens sent straight to the contract are not
 added to it, so a donation cannot move the share price.
-`Shares(Address)` lives in persistent storage.
+`Shares(Address)` and `Ticket(u64)` live in persistent storage; the queue totals in instance
+storage. Missing queue keys read as an empty queue, so a v0.2.0 pool upgrades without a migration.
 
 ### Errors (`PoolError`)
 
@@ -91,6 +96,8 @@ added to it, so a donation cannot move the share price.
 | 7 | `ExceedsOutstanding` | repayment or loss principal > outstanding |
 | 8 | `RepaymentNotReceived` | a repayment is reported but the tokens are not in the pool |
 | 9 | `PoolDepleted` | deposit while shares exist but every asset was written off |
+| 10 | `NothingToWithdraw` | queueing shares that are worth 0 |
+| 11 | `TicketNotFound` | cancelling a withdrawal that was paid, cancelled or never existed |
 
 ### Functions
 
@@ -99,15 +106,20 @@ added to it, so a donation cannot move the share price.
 | `__constructor(admin: Address, token: Address)` | — | stores config, zero shares/outstanding |
 | `set_voucher(voucher: Address)` | admin | one-time wiring |
 | `deposit(funder: Address, amount: i128) -> i128` | funder | moves USDC in, mints shares: `amount` if supply is 0, else `amount * total_shares / total_assets`. Blocked while paused |
-| `withdraw(funder: Address, shares: i128) -> i128` | funder | burns shares, pays `shares * total_assets / total_shares`, limited by liquid USDC. Never paused |
-| `disburse(dealer: Address, amount: i128)` | voucher contract | pays dealer from liquid USDC, `outstanding += amount`. Blocked while paused |
+| `withdraw(funder: Address, shares: i128) -> i128` | funder | burns shares, pays `shares * total_assets / total_shares`, limited by `available`. Never paused |
+| `request_withdrawal(funder: Address, shares: i128) -> u64` | funder | locks shares at the end of the queue, returns a ticket id. Never paused |
+| `cancel_withdrawal(id: u64) -> i128` | funder on the ticket | returns the unpaid shares. Never paused |
+| `process_withdrawals(max: u32) -> i128` | none (permissionless) | pays up to `min(max, 10)` tickets, oldest first, from liquid funds. See below. Returns shares still waiting. Never paused |
+| `disburse(dealer: Address, amount: i128)` | voucher contract | pays dealer, limited by `available`, `outstanding += amount`. Blocked while paused |
 | `record_repayment(principal: i128, interest: i128)` | voucher contract | checks the tokens arrived, then `liquid += principal + interest`, `outstanding -= principal` |
 | `record_loss(principal: i128)` | voucher contract | `outstanding -= principal`. Share price falls |
 | `total_assets() -> i128` | — | `liquid + outstanding` |
-| `liquid() -> i128` | — | booked funds free to lend or withdraw |
+| `liquid() -> i128` | — | booked tokens in the pool, including any owed to the queue |
+| `available() -> i128` | — | `max(0, liquid - value of queued shares)`: what can be lent or withdrawn now |
+| `withdrawal_queue() -> Queue`, `withdrawal_ticket(id: u64) -> Option<Ticket>` | — | |
 | `outstanding() -> i128` | — | principal currently lent |
 | `total_shares() -> i128` | — | |
-| `shares_of(funder: Address) -> i128` | — | |
+| `shares_of(funder: Address) -> i128` | — | shares the funder can use, without queued ones |
 | `token() -> Address`, `voucher() -> Option<Address>` | — | |
 
 ### Events
@@ -119,6 +131,20 @@ added to it, so a donation cannot move the share price.
 | `Disbursed` | `dealer` | `amount` |
 | `Repaid` | — | `principal`, `interest` |
 | `LossRecorded` | — | `principal` |
+| `WithdrawalQueued` | `id`, `funder` | `shares` |
+| `WithdrawalFilled` | `id`, `funder` | `amount`, `shares`, `shares_left` |
+| `WithdrawalReturned` | `id`, `funder` | `shares` |
+
+### Withdrawal queue rules
+
+- **First in, first out.** The oldest ticket is paid in part when there is not enough for all of it.
+- **Waiting funders come first.** Their value is held back from new loans and from ordinary withdrawals.
+- **Priced when paid.** Queued shares keep earning interest and keep taking losses. Leaving the queue
+  early or late gives no advantage over the funders who stay.
+- **One bad account cannot block it.** If the token refuses to pay a funder, their shares are returned
+  and the queue moves on.
+- **Not filled inside `record_repayment`.** That call runs up to 10 times in one `distribute`, which
+  is already close to the 16 KB event limit. Filling is a separate call that anyone can make.
 
 ## 6. `input-voucher`
 
@@ -171,7 +197,7 @@ enum VoucherKey { Pool, Settlement, Dealer(Address), Credit(Address), Record(Add
 | `approve_dealer(dealer: Address)` | admin | add to allowlist |
 | `revoke_dealer(dealer: Address)` | admin | remove from allowlist |
 | `is_dealer(dealer: Address) -> bool` | — | |
-| `open_credit(farmer: Address, limit: i128, interest_bps: u32, expires_at: u64)` | admin | new season line, fails if farmer still owes. Blocked while paused |
+| `open_credit(farmer: Address, limit: i128, interest_bps: u32, expires_at: u64)` | operator | new season line, fails if farmer still owes. Blocked while paused |
 | `redeem(farmer: Address, dealer: Address, amount: i128, invoice: BytesN<32>)` | farmer | checks dealer, expiry, limit; `pool.disburse(dealer, amount)`; `principal += amount`, `interest += amount * bps / 10_000`, `drawn += amount`. Blocked while paused |
 | `apply_repayment(farmer: Address, amount: i128) -> i128` | settlement contract | pays interest first, then principal; calls `pool.record_repayment`; returns `amount` |
 | `repay(payer: Address, farmer: Address, amount: i128) -> i128` | payer | moves tokens from `payer` to the pool, then books them like `apply_repayment`. Returns the debt left. Never paused |
@@ -235,9 +261,9 @@ Lot lifecycle: `Open` → (`pay_lot`) → `Paid` → (`distribute` until cursor 
 | Function | Auth | Effect |
 |---|---|---|
 | `__constructor(admin, token, voucher, pool, treasury: Address, levy_bps: u32)` | — | |
-| `create_lot(buyer: Address, crop: Symbol, price_per_kg: i128) -> u64` | admin | new `Open` lot with the current levy fixed into it. Blocked while paused |
-| `record_delivery(lot_id: u64, farmer: Address, kg: i128)` | admin | adds kg, merges same farmer |
-| `cancel_lot(lot_id: u64)` | admin | `Open` → `Cancelled` |
+| `create_lot(buyer: Address, crop: Symbol, price_per_kg: i128) -> u64` | operator | new `Open` lot with the current levy fixed into it. Blocked while paused |
+| `record_delivery(lot_id: u64, farmer: Address, kg: i128)` | operator | adds kg, merges same farmer |
+| `cancel_lot(lot_id: u64)` | operator | `Open` → `Cancelled` |
 | `pay_lot(lot_id: u64, expected_total: i128) -> i128` | buyer | fails unless `expected_total` equals the lot total, pulls `total_kg * price_per_kg` from the buyer into the contract, `Open` → `Paid`, returns the amount. Blocked while paused |
 | `distribute(lot_id: u64, max: u32) -> u32` | none (permissionless) | pays the next `min(max, 10)` deliveries: `gross = kg * price`, `levy = gross * levy_bps / 10_000`, `repaid = min(net, debt)` sent to pool then `voucher.apply_repayment`, remainder to farmer, batch levy to treasury. Returns farmers still unpaid. Last batch sets `Settled`. A transfer the token refuses is held for that account and the batch continues. Never paused |
 | `claim(account: Address) -> i128` | none (permissionless) | sends held money to `account`. Never paused |
@@ -276,16 +302,31 @@ Lot lifecycle: `Open` → (`pay_lot`) → `Paid` → (`distribute` until cursor 
 | `apply_upgrade()` | admin | switches code, at least 3 days after `schedule_upgrade` |
 | `pending_upgrade() -> Option<PendingUpgrade>` | — | |
 
+`input-voucher` and `harvest-settlement` also have an operator, the key that does daily work:
+
+| Function | Auth | Effect |
+|---|---|---|
+| `operator() -> Address` | — | the admin, until another address is named |
+| `set_operator(operator: Address)` | admin | replaces the operator at once |
+
+| Operator | Admin only |
+|---|---|
+| `open_credit`, `create_lot`, `record_delivery`, `cancel_lot` | `approve_dealer`, `revoke_dealer`, `write_off`, `set_levy`, wiring, and everything in the table above |
+
+Approving a dealer and lending to a farmer need different keys, so a stolen operator key cannot add
+its own dealer and send pool money there. It is one address per contract, to keep signatures simple.
+A team uses one Stellar account with several signers.
+
 Pause stops new exposure and never traps money:
 
 | Blocked while paused | Always allowed |
 |---|---|
-| `deposit`, `disburse`, `open_credit`, `redeem`, `create_lot`, `pay_lot` | `withdraw`, `repay`, `apply_repayment`, `distribute`, `claim`, `write_off` |
+| `deposit`, `disburse`, `open_credit`, `redeem`, `create_lot`, `pay_lot` | `withdraw`, the withdrawal queue, `repay`, `apply_repayment`, `distribute`, `claim`, `write_off` |
 
 Each contract is paused on its own. Pausing the pool alone is enough to stop lending.
 
 Errors: 100 `Paused`, 101 `NoPendingAdmin`, 102 `NoPendingUpgrade`, 103 `UpgradeTooEarly`.
-Events: `AdminProposed`, `AdminChanged`, `PauseChanged`, `UpgradeScheduled`, `UpgradeCancelled`,
+Events: `OperatorChanged`, `AdminProposed`, `AdminChanged`, `PauseChanged`, `UpgradeScheduled`, `UpgradeCancelled`,
 `Upgraded`.
 
 ## 9. Worked example
@@ -304,15 +345,17 @@ Pool total assets go from 10,000 to 10,020 USDC. Each share is now worth 1.002 U
 
 ## 10. Trust assumptions (stated, not hidden)
 
-- The coop operator (admin) records delivered weight. A dishonest operator can misreport kg.
+- The coop operator records delivered weight. A dishonest operator can misreport kg.
   The contract makes every record public and attributable. It does not verify scales.
-- The coop operator chooses dealers. A dealer colluding with a farmer could hand over cash
+- The admin chooses dealers. A dealer colluding with a farmer could hand over cash
   instead of goods. The invoice hash on every redemption makes this auditable after the fact.
 - The pool does not take the voucher contract's word for a repayment: it checks its own token
   balance before booking one.
 - The admin can replace contract code, but only 3 days after announcing the new hash on-chain.
-  Funders can withdraw free funds in that window. Money already lent to farmers cannot be
-  withdrawn until it is repaid, so the delay reduces this trust and does not remove it.
+  Funders can withdraw free funds in that window and queue for the rest. Money already lent to
+  farmers still arrives only when it is repaid, so the delay reduces this trust and does not remove it.
+- A funder who queues more than the pool's liquid money stops new loans until they are paid or
+  cancel. That is intended: lending money to farmers while refusing it to its owner would be worse.
 - `distribute` is permissionless. That is safe because every destination (recorded farmer,
   pool, treasury) is fixed before `pay_lot`, and the cursor only moves forward.
 - Donations do not move the share price, which closes the first-depositor inflation attack.

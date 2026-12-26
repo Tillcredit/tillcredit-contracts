@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.3.0 (unreleased)
+
+Storage-compatible with v0.2.0. The testnet contracts move to it through their own 3-day upgrade
+notice, keeping their addresses, balances and history.
+
+### Added
+
+- **Withdrawal queue.** Funders could only leave with money that happened to be free. They can now
+  wait in line and are paid first as farmers repay: `request_withdrawal`, `cancel_withdrawal`,
+  `process_withdrawals`, `available`, `withdrawal_queue`, `withdrawal_ticket`.
+- **Operator role.** Daily work (credit lines, lots, deliveries) can run on a separate key that cannot
+  approve dealers, change fees, write off debt, pause, upgrade or change the admin.
+- An upgrade test that starts a season on the exact v0.2.0 code from testnet, upgrades mid-season and
+  finishes it.
+- Property tests on the share maths: random sequences must keep the books balanced, and only a
+  recorded loss may lower the share price.
+- `scripts/upgrade-testnet.sh` and `scripts/smoke-queue.sh`. 78 tests in total.
+
+### Changed
+
+- `disburse` and `withdraw` are limited by `available`, not `liquid`. The two are equal while nobody
+  is waiting.
+
 ## v0.2.0 (2026-12-24)
 
 Security review of v0.1.0, and the features a real season needs. New testnet deployment.

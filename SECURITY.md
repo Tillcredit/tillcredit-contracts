@@ -27,8 +27,8 @@ In scope: `credit-pool`, `input-voucher`, `harvest-settlement` and `scripts/`. T
 
 These are known and by design:
 
-- The **admin** (coop operator) approves dealers, opens credit lines, creates lots and records
-  delivery weights. A malicious admin can misreport kilograms. Weights are off-chain facts.
+- The **admin** approves dealers, and the **operator** (the admin unless another key is named) opens
+  credit lines, creates lots and records delivery weights. A malicious operator can misreport kilograms. Weights are off-chain facts.
 - The **buyer** must pay the full lot. TillCredit doesn't enforce sale contracts off-chain.
 - **Interest** is a flat fee in basis points, capped at 50%.
 - **Upgrades** need 3 days' public notice. Funds already lent out cannot leave in that window.

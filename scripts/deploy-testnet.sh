@@ -20,10 +20,13 @@ invoke() { # invoke <contract> <source> -- args...
 }
 
 log "Identities"
-for k in admin issuer funder dealer farmer1 farmer2 farmer3 buyer treasury; do
-  if ! stellar keys ls | grep -qx "$P-$k"; then
-    stellar keys generate "$P-$k" --network "$NET" --fund >/dev/null
-  fi
+ROLES="admin issuer funder dealer farmer1 farmer2 farmer3 buyer treasury"
+KNOWN=$(stellar keys ls)
+for k in $ROLES; do # new accounts are funded side by side
+  grep -qx "$P-$k" <<<"$KNOWN" || stellar keys generate "$P-$k" --network "$NET" --fund >/dev/null &
+done
+wait
+for k in $ROLES; do
   printf '  %-9s %s\n' "$k" "$(addr "$k")" >&2
 done
 
@@ -37,8 +40,9 @@ echo "  token $TOKEN" >&2
 log "Trustlines and minting"
 mint() { invoke "$TOKEN" issuer -- mint --to "$(addr "$1")" --amount "$2" >/dev/null; }
 for k in admin funder dealer farmer1 farmer2 farmer3 buyer treasury; do
-  stellar tx new change-trust --line "$ASSET" --source "$P-$k" --network "$NET" >/dev/null 2>&1 || true
-done
+  stellar tx new change-trust --line "$ASSET" --source "$P-$k" --network "$NET" >/dev/null 2>&1 || true &
+done # each account signs its own, so they do not wait for each other
+wait
 mint funder $((20000 * UNIT))
 mint buyer $((50000 * UNIT))
 mint admin $((100 * UNIT))
