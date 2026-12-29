@@ -139,3 +139,14 @@ throwaway deployment on 29 December 2026, with `scripts/smoke-safeguards.sh` pla
 Six other attempts were refused in simulation, so they left no transaction: a line over the cap, spending at
 the unconfirmed shop, lending without a reserve, passing the dealer cap, taking the reserve back while money
 is lent, and writing off a debt before it is due.
+
+## Upgrade to v0.4.0 (announced)
+
+Announced on-chain on 29 December 2026. The contracts will not run it before 1 January 2027, 11:13 UTC. Until
+then, anyone can build commit `346665a` and compare the hashes, and funders can withdraw free funds.
+
+| Contract | Announced WASM SHA-256 | Announcement |
+| --- | --- | --- |
+| credit-pool | `ed6d2674e9e9e39607d18e16f7f63b92e28b81dbb41172b37b31c3cbbc4ad381` | [`fbf99cc5…`](https://stellar.expert/explorer/testnet/tx/fbf99cc52bf0d43b390392010efba1be52ef7621b8c4f80950be58dfe9fb5b14) |
+| input-voucher | `cbc742578980f06d1b04dd9e72a1a0f75c52cfd910900f6503c08b3d5683acfd` | [`ec84c4e8…`](https://stellar.expert/explorer/testnet/tx/ec84c4e8b394fc12ee10fe890f7e38c4b5d51faad47ada70644dc20f8631d838) |
+| harvest-settlement | `08ee5cf3e1da285478cbc6c732ae2130c1aae6ff257b1653f82ae2f8cf828302` | [`396abfae…`](https://stellar.expert/explorer/testnet/tx/396abfaeef9dd2f375d11d6bc21fc5820a6457e502842f81ac523d98815f25d4) |
