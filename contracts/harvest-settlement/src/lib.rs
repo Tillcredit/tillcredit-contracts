@@ -18,8 +18,8 @@ use soroban_sdk::{
 
 pub use error::SettlementError;
 use events::{
-    DeliveryRecorded, FarmerPaid, LotCancelled, LotCreated, LotPaid, LotSettled, PayoutClaimed,
-    PayoutHeld,
+    DeliveryCorrected, DeliveryRecorded, DeliverySigned, FarmerPaid, LotCancelled, LotCreated,
+    LotPaid, LotSettled, PayoutClaimed, PayoutHeld,
 };
 use storage::SettlementKey;
 pub use storage::{Delivery, Lot, LotStatus};
@@ -138,6 +138,78 @@ impl HarvestSettlement {
         storage::set_deliveries(&env, lot_id, &deliveries);
         storage::set_lot(&env, &lot);
         DeliveryRecorded { lot_id, farmer, kg }.publish(&env);
+    }
+
+    /// Replace a farmer's recorded weight in an open lot. Zero removes the delivery. The old and new
+    /// weights are published. Operator only.
+    pub fn correct_delivery(env: Env, lot_id: u64, farmer: Address, kg: i128) {
+        storage::bump_instance(&env);
+        governance::require_operator(&env);
+        if kg < 0 {
+            panic_with_error!(&env, SettlementError::InvalidAmount);
+        }
+        let mut lot = Self::open_lot(&env, lot_id);
+        let mut deliveries = storage::deliveries(&env, lot_id);
+        let (i, old_kg) = Self::find_delivery(&env, &deliveries, &farmer);
+        if kg == 0 {
+            deliveries.remove(i);
+        } else {
+            deliveries.set(
+                i,
+                Delivery {
+                    farmer: farmer.clone(),
+                    kg,
+                },
+            );
+        }
+        lot.total_kg += kg - old_kg;
+        storage::set_deliveries(&env, lot_id, &deliveries);
+        storage::set_lot(&env, &lot);
+        DeliveryCorrected {
+            lot_id,
+            farmer,
+            old_kg,
+            new_kg: kg,
+        }
+        .publish(&env);
+    }
+
+    /// The farmer signs for the total weight they say they delivered to an open lot. Signing the
+    /// recorded weight confirms it, and signing another one disputes it, in public. It does not stop the
+    /// sale: the buyer sees it before paying, and the operator can correct the record. Signing
+    /// again replaces the earlier weight. Returns whether it matches the record.
+    pub fn sign_delivery(env: Env, lot_id: u64, farmer: Address, kg: i128) -> bool {
+        storage::bump_instance(&env);
+        farmer.require_auth();
+        if kg < 0 {
+            panic_with_error!(&env, SettlementError::InvalidAmount);
+        }
+        Self::open_lot(&env, lot_id);
+        let (_, recorded_kg) =
+            Self::find_delivery(&env, &storage::deliveries(&env, lot_id), &farmer);
+        storage::set_signed(&env, lot_id, &farmer, kg);
+        DeliverySigned {
+            lot_id,
+            farmer,
+            kg,
+            recorded_kg,
+        }
+        .publish(&env);
+        kg == recorded_kg
+    }
+
+    /// The weight `farmer` signed for in a lot. Compare it with `deliveries`.
+    pub fn signed_kg(env: Env, lot_id: u64, farmer: Address) -> Option<i128> {
+        storage::signed(&env, lot_id, &farmer)
+    }
+
+    /// The weights signed in a lot, in the same order as `deliveries`. `None` means not signed.
+    pub fn signatures(env: Env, lot_id: u64) -> Vec<Option<i128>> {
+        let mut out = Vec::new(&env);
+        for d in storage::deliveries(&env, lot_id).iter() {
+            out.push_back(storage::signed(&env, lot_id, &d.farmer));
+        }
+        out
     }
 
     /// Drop a lot that has not been paid. Operator only.
@@ -335,6 +407,15 @@ impl HarvestSettlement {
             }
             .publish(env);
         }
+    }
+
+    fn find_delivery(env: &Env, deliveries: &Vec<Delivery>, farmer: &Address) -> (u32, i128) {
+        for (i, d) in deliveries.iter().enumerate() {
+            if d.farmer == *farmer {
+                return (i as u32, d.kg);
+            }
+        }
+        panic_with_error!(env, SettlementError::NoDelivery)
     }
 
     fn open_lot(env: &Env, lot_id: u64) -> Lot {

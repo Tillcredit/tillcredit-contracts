@@ -52,6 +52,8 @@ pub enum SettlementKey {
     Lot(u64),
     Deliveries(u64),
     Held(Address),
+    /// The weight a farmer signed for in a lot. Added in v0.4.0.
+    Signed(u64, Address),
 }
 
 pub fn bump_instance(env: &Env) {
@@ -148,4 +150,17 @@ pub fn set_held(env: &Env, account: &Address, v: i128) {
         p.set(&key, &v);
         p.extend_ttl(&key, PERSISTENT_BUMP_THRESHOLD, PERSISTENT_BUMP_TO);
     }
+}
+
+pub fn signed(env: &Env, lot_id: u64, farmer: &Address) -> Option<i128> {
+    env.storage()
+        .persistent()
+        .get(&SettlementKey::Signed(lot_id, farmer.clone()))
+}
+
+pub fn set_signed(env: &Env, lot_id: u64, farmer: &Address, kg: i128) {
+    let key = SettlementKey::Signed(lot_id, farmer.clone());
+    let p = env.storage().persistent();
+    p.set(&key, &kg);
+    p.extend_ttl(&key, PERSISTENT_BUMP_THRESHOLD, PERSISTENT_BUMP_TO);
 }
