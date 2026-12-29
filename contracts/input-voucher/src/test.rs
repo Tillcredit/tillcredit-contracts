@@ -257,6 +257,9 @@ fn write_off_records_pool_loss() {
     open_default(&s);
     s.voucher
         .redeem(&s.farmer, &s.dealer, &(100 * USDC), &invoice(&s.env));
+    s.env
+        .ledger()
+        .set_timestamp(s.voucher.due_at(&s.farmer).unwrap() + 1);
     let lost = s.voucher.write_off(&s.farmer);
     assert_eq!(lost, 100 * USDC);
     assert_eq!(s.voucher.debt_of(&s.farmer), 0);
@@ -321,6 +324,9 @@ fn credit_record_builds_up_over_seasons() {
     open_default(&s);
     s.voucher
         .redeem(&s.farmer, &s.dealer, &(50 * USDC), &invoice(&s.env));
+    s.env
+        .ledger()
+        .set_timestamp(s.voucher.due_at(&s.farmer).unwrap() + 1);
     s.voucher.write_off(&s.farmer);
 
     assert_eq!(
@@ -357,3 +363,5 @@ fn pause_blocks_new_credit_but_not_repayment() {
     );
     s.voucher.repay(&s.dealer, &s.farmer, &(5 * USDC));
 }
+
+mod safeguards;

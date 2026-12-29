@@ -22,6 +22,10 @@ pub enum PoolKey {
     /// Shares locked in the queue.
     QueuedShares,
     Ticket(u64),
+    // Added in v0.4.0. Missing keys read as zero: no reserve, and none required.
+    /// The co-op's own tokens that absorb losses first. Not part of `Liquid`.
+    Reserve,
+    MinReserveBps,
 }
 
 /// A withdrawal waiting for repayments to come in.
@@ -149,4 +153,23 @@ pub fn set_ticket(env: &Env, id: u64, t: &Ticket) {
 
 pub fn remove_ticket(env: &Env, id: u64) {
     env.storage().persistent().remove(&PoolKey::Ticket(id));
+}
+
+pub fn reserve(env: &Env) -> i128 {
+    env.storage().instance().get(&PoolKey::Reserve).unwrap_or(0)
+}
+
+pub fn set_reserve(env: &Env, v: i128) {
+    env.storage().instance().set(&PoolKey::Reserve, &v);
+}
+
+pub fn min_reserve_bps(env: &Env) -> u32 {
+    env.storage()
+        .instance()
+        .get(&PoolKey::MinReserveBps)
+        .unwrap_or(0)
+}
+
+pub fn set_min_reserve_bps(env: &Env, v: u32) {
+    env.storage().instance().set(&PoolKey::MinReserveBps, &v);
 }

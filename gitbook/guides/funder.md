@@ -19,11 +19,17 @@ their harvest, you get it back plus the fees they paid.
 You receive pool shares. **Your shares** and **Your position is worth** update after the
 transaction confirms.
 
+## Check the safeguards first
+
+The Fund page shows who the guardian is, how much of its own money the co-op has at risk, and the lending
+caps. If they are missing, you are trusting the co-op admin alone. See
+[Trust assumptions](../protocol/trust-and-limits.md#limits-on-the-co-op-admin).
+
 ## How your money grows or shrinks
 
 * Each fee a farmer repays raises the value of every share.
-* If the co-op writes off a farmer who can't repay, the lost principal lowers the value of
-  every share.
+* If the co-op writes off a farmer who can't repay, the co-op's reserve pays first. Only the rest lowers
+  the value of every share.
 * The [economic model](../protocol/economic-model.md) shows the numbers. At an 8% fee, the
   pool breaks even if 7.4% of borrowers repay nothing.
 

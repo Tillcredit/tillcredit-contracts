@@ -19,4 +19,8 @@ pub enum PoolError {
     NothingToWithdraw = 10,
     /// No waiting withdrawal has this id: it was paid, cancelled or never existed.
     TicketNotFound = 11,
+    /// The co-op's reserve is too small for this much lending.
+    ReserveTooSmall = 12,
+    /// The reserve and its minimum can only go down while nothing is lent out.
+    MoneyIsLentOut = 13,
 }

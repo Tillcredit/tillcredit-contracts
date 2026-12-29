@@ -76,3 +76,28 @@ pub struct PayoutClaimed {
     pub account: Address,
     pub amount: i128,
 }
+
+/// The operator replaced a recorded weight. Zero means the delivery was removed.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeliveryCorrected {
+    #[topic]
+    pub lot_id: u64,
+    #[topic]
+    pub farmer: Address,
+    pub old_kg: i128,
+    pub new_kg: i128,
+}
+
+/// The farmer signed for the weight they say they delivered. It disagrees with the co-op when
+/// `kg` is not `recorded_kg`.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeliverySigned {
+    #[topic]
+    pub lot_id: u64,
+    #[topic]
+    pub farmer: Address,
+    pub kg: i128,
+    pub recorded_kg: i128,
+}

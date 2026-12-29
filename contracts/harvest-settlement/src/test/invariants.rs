@@ -30,7 +30,7 @@ fn check(s: &Setup, farmers: &[Address], funders: &[Address], lots: &[u64], at: 
 
     assert_eq!(
         s.token.balance(&s.pool.address),
-        s.pool.liquid(),
+        s.pool.liquid() + s.pool.reserve(),
         "pool tokens {at}"
     );
     let shares: i128 = funders.iter().map(|f| s.pool.shares_of(f)).sum();
@@ -80,7 +80,7 @@ fn run(seed: u64, steps: u32) -> usize {
         let farmer = farmers[rng.next(farmers.len() as u64) as usize].clone();
         let funder = funders[rng.next(funders.len() as u64) as usize].clone();
         let amount = 1 + rng.next(400 * USDC as u64) as i128;
-        let op = rng.next(15);
+        let op = rng.next(19);
         // Calls may be refused; a refusal must leave the books unchanged too.
         match op {
             0 => {
@@ -125,6 +125,25 @@ fn run(seed: u64, steps: u32) -> usize {
             }
             14 => {
                 s.pool.process_withdrawals(&(1 + rng.next(4) as u32));
+            }
+            15 => {
+                sac.mint(&s.pool.admin(), &amount);
+                s.pool.add_reserve(&amount);
+            }
+            16 => {
+                let _ = s.pool.try_remove_reserve(&amount);
+            }
+            17 => {
+                if let Some(id) = lots.last() {
+                    let kg = rng.next(500) as i128;
+                    let _ = s.settlement.try_correct_delivery(id, &farmer, &kg);
+                    let _ = s.settlement.try_sign_delivery(id, &farmer, &kg);
+                }
+            }
+            18 => {
+                // Up to a month passes, so some debts fall due and can be written off.
+                let t = s.env.ledger().timestamp() + rng.next(30 * 86_400);
+                s.env.ledger().set_timestamp(t);
             }
             _ => {
                 if !lots.is_empty() {

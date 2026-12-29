@@ -3,7 +3,7 @@
 use super::*;
 use proptest::prelude::*;
 use soroban_sdk::testutils::EnvTestConfig;
-use std::vec::Vec;
+use std::{vec, vec::Vec};
 
 #[derive(Clone, Debug)]
 enum Op {
@@ -16,6 +16,8 @@ enum Op {
     Repay(i128, i128),
     Loss(i128),
     Donate(i128),
+    AddReserve(i128),
+    RemoveReserve(i128),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -31,6 +33,8 @@ fn op() -> impl Strategy<Value = Op> {
         3 => (amt(), 0i128..1_000_000).prop_map(|(p, i)| Op::Repay(p, i)),
         1 => amt().prop_map(Op::Loss),
         1 => amt().prop_map(Op::Donate),
+        2 => amt().prop_map(Op::AddReserve),
+        1 => amt().prop_map(Op::RemoveReserve),
     ]
 }
 
@@ -60,7 +64,8 @@ proptest! {
         for op in ops {
             env.cost_estimate().budget().reset_unlimited();
             let (assets, shares) = (pool.total_assets(), pool.total_shares());
-            let loss = matches!(op, Op::Loss(_));
+            let (reserve, outstanding) = (pool.reserve(), pool.outstanding());
+            let loss = matches!(op, Op::Loss(a) if a.min(outstanding) > reserve);
             match op.clone() {
                 Op::Deposit(f, a) => { let _ = pool.try_deposit(&funders[f], &a); }
                 Op::Withdraw(f, a) => {
@@ -87,6 +92,8 @@ proptest! {
                 }
                 Op::Loss(a) => { let _ = pool.try_record_loss(&a.min(pool.outstanding())); }
                 Op::Donate(a) => { mint.mint(&id, &a); donated += a; }
+                Op::AddReserve(a) => { mint.mint(&admin, &a); pool.add_reserve(&a); }
+                Op::RemoveReserve(a) => { let _ = pool.try_remove_reserve(&a.min(reserve)); }
             }
 
             let q = pool.withdrawal_queue();
@@ -95,11 +102,11 @@ proptest! {
             let held: i128 = funders.iter().map(|f| pool.shares_of(f)).sum();
             prop_assert_eq!(q.shares, queued, "queue total after {:?}", op);
             prop_assert_eq!(pool.total_shares(), held + queued, "shares after {:?}", op);
-            prop_assert_eq!(token.balance(&id), pool.liquid() + donated, "tokens after {:?}", op);
+            prop_assert_eq!(token.balance(&id), pool.liquid() + pool.reserve() + donated, "tokens after {:?}", op);
             prop_assert!(pool.liquid() >= 0 && pool.outstanding() >= 0);
             prop_assert!(pool.available() >= 0 && pool.available() <= pool.liquid());
 
-            // assets/shares never falls unless a loss is booked: no call lets one funder take
+            // assets/shares never falls unless a loss is bigger than the reserve: no call lets one funder take
             // value from the others.
             let (assets2, shares2) = (pool.total_assets(), pool.total_shares());
             if !loss && shares > 0 && shares2 > 0 {

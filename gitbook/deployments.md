@@ -118,3 +118,24 @@ the app and indexer no longer use them.
 
 Testnet is reset from time to time. If that happens, the contracts are redeployed and this
 page is updated.
+
+## v0.4.0 trial (not on the public deployment yet)
+
+The public contracts above still run v0.3.0, so they have no guardian, caps or reserve. v0.4.0 was tried on a
+throwaway deployment on 29 December 2026, with `scripts/smoke-safeguards.sh` playing a dishonest admin
+([pool](https://stellar.expert/explorer/testnet/contract/CDYP3BFM6URAB7QIJZYPTMNFTZZ5Q3T3IQGRFSG4GJHUMIWSN222YXKF),
+[voucher](https://stellar.expert/explorer/testnet/contract/CA55DWSJG7IGZ2GVQJ2D6ZURGL53ZCKNF4GZ44T4EYZCAARS5IDNS3YN),
+[settlement](https://stellar.expert/explorer/testnet/contract/CDX7UVO4RETJE4H7HVQE2CFBNE5EZJHT7DQSVMQV5VA65I7AX73PRQ7C)).
+
+| Step | Transaction |
+| --- | --- |
+| The guardian accepts the role | [`973ddc8a…`](https://stellar.expert/explorer/testnet/tx/973ddc8a881154c76ccb13399b0a5dd689feed035d04a23ee058c152c9a713ff) |
+| The admin proposes their own shop, which stays blocked | [`9fa1f6bf…`](https://stellar.expert/explorer/testnet/tx/9fa1f6bfb92b5bd85b55de4120c394b2e4fcafd7622400d52f2d3cae24d03d2b) |
+| The co-op puts its own money in reserve | [`834c7d9b…`](https://stellar.expert/explorer/testnet/tx/834c7d9b7f48aa11cc6ef4ab27c69854f72fc59a15d459ec8d36e3c247048331) |
+| A farmer disputes a recorded weight of 800 kg | [`273e2ca7…`](https://stellar.expert/explorer/testnet/tx/273e2ca7658164984f4340718b325cbf71a4067665fcdcb884023e1cce66d024) |
+| The co-op corrects it to 900 kg | [`3c451b4d…`](https://stellar.expert/explorer/testnet/tx/3c451b4d377d8b226a67c81e1fc2d412636289d1691222871e7c18d90bd62d69) |
+| The lot settles on the corrected weight | [`dd7fc770…`](https://stellar.expert/explorer/testnet/tx/dd7fc7701be3173cc4fec7da2331dc971ecc8aae78d2d0931aba842c37c7e257) |
+
+Six other attempts were refused in simulation, so they left no transaction: a line over the cap, spending at
+the unconfirmed shop, lending without a reserve, passing the dealer cap, taking the reserve back while money
+is lent, and writing off a debt before it is due.
