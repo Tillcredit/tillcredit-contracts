@@ -14,17 +14,23 @@ use soroban_sdk::{contract, contractimpl, panic_with_error, token, Address, Byte
 
 pub use error::VoucherError;
 use events::{
-    CreditOpened, DealerApproved, DealerRevoked, DirectRepayment, Redeemed, RepaymentApplied,
-    WrittenOff,
+    CreditOpened, DealerApproved, DealerProposed, DealerRevoked, DirectRepayment, DueExtended,
+    GuardianChanged, GuardianProposed, LimitsChanged, LimitsProposed, Redeemed, RepaidLate,
+    RepaymentApplied, WrittenOff,
 };
 use pool::CreditPoolClient;
 use storage::VoucherKey;
-pub use storage::{CreditLine, CreditRecord};
+pub use storage::{CreditLine, CreditRecord, DealerWindow, Limits};
 use tillcredit_governance::{self as governance, Governance, Operated, PendingUpgrade};
 
 /// Highest fee a line may carry: 5,000 bps = 50%.
 pub const MAX_INTEREST_BPS: u32 = 5_000;
 pub const BPS_DENOMINATOR: i128 = 10_000;
+/// Length of the window that `Limits::max_dealer_window` applies to: 30 days.
+pub const DEALER_WINDOW: u64 = 30 * 24 * 60 * 60;
+/// A debt is due this long after the line stops being spendable, unless extended: 90 days, to
+/// leave time for the harvest to be sold.
+pub const REPAY_GRACE: u64 = 90 * 24 * 60 * 60;
 
 #[contract]
 pub struct InputVoucher;
@@ -50,17 +56,124 @@ impl InputVoucher {
             .set(&VoucherKey::Settlement, &settlement);
     }
 
+    /// Allow a dealer to be paid. With a guardian set, this only proposes the dealer, and
+    /// `confirm_dealer` allows it: one person cannot approve their own shop and lend to it.
     pub fn approve_dealer(env: Env, dealer: Address) {
         storage::bump_instance(&env);
         governance::require_admin(&env);
+        if storage::guardian(&env).is_some() && !storage::is_dealer(&env, &dealer) {
+            storage::set_pending_dealer(&env, &dealer, true);
+            DealerProposed { dealer }.publish(&env);
+            return;
+        }
         storage::set_dealer(&env, &dealer, true);
         DealerApproved { dealer }.publish(&env);
+    }
+
+    /// The guardian allows a dealer the admin proposed.
+    pub fn confirm_dealer(env: Env, dealer: Address) {
+        storage::bump_instance(&env);
+        Self::require_guardian(&env);
+        if !storage::is_pending_dealer(&env, &dealer) {
+            panic_with_error!(&env, VoucherError::NothingToConfirm);
+        }
+        storage::set_pending_dealer(&env, &dealer, false);
+        storage::set_dealer(&env, &dealer, true);
+        DealerApproved { dealer }.publish(&env);
+    }
+
+    pub fn is_pending_dealer(env: Env, dealer: Address) -> bool {
+        storage::is_pending_dealer(&env, &dealer)
+    }
+
+    /// Name a guardian: someone independent of the co-op's admin, ideally chosen by the funders.
+    /// The first one must accept with `confirm_guardian`. After that, only the current guardian
+    /// can confirm a replacement, so the admin cannot remove them.
+    pub fn propose_guardian(env: Env, guardian: Address) {
+        storage::bump_instance(&env);
+        governance::require_admin(&env);
+        env.storage()
+            .instance()
+            .set(&VoucherKey::PendingGuardian, &guardian);
+        GuardianProposed { guardian }.publish(&env);
+    }
+
+    /// Signed by the current guardian, or by the new one if there is none yet. `guardian` must be
+    /// the proposed address, so it cannot be swapped while someone is signing.
+    pub fn confirm_guardian(env: Env, guardian: Address) {
+        storage::bump_instance(&env);
+        let s = env.storage().instance();
+        if s.get(&VoucherKey::PendingGuardian) != Some(guardian.clone()) {
+            panic_with_error!(&env, VoucherError::NothingToConfirm);
+        }
+        storage::guardian(&env)
+            .unwrap_or_else(|| guardian.clone())
+            .require_auth();
+        s.set(&VoucherKey::Guardian, &guardian);
+        s.remove(&VoucherKey::PendingGuardian);
+        GuardianChanged { guardian }.publish(&env);
+    }
+
+    pub fn guardian(env: Env) -> Option<Address> {
+        storage::guardian(&env)
+    }
+
+    /// Set the lending caps. Zero means no cap. Tighter caps apply at once. With a guardian set,
+    /// looser ones wait for `confirm_limits`. Existing lines keep their size.
+    pub fn set_limits(env: Env, limits: Limits) {
+        storage::bump_instance(&env);
+        governance::require_admin(&env);
+        if limits.max_line < 0 || limits.max_dealer_window < 0 {
+            panic_with_error!(&env, VoucherError::InvalidAmount);
+        }
+        let now = storage::limits(&env);
+        let looser = |new: i128, old: i128| old != 0 && (new == 0 || new > old);
+        if storage::guardian(&env).is_some()
+            && (looser(limits.max_line, now.max_line)
+                || looser(limits.max_dealer_window, now.max_dealer_window))
+        {
+            env.storage()
+                .instance()
+                .set(&VoucherKey::PendingLimits, &limits);
+            LimitsProposed {
+                max_line: limits.max_line,
+                max_dealer_window: limits.max_dealer_window,
+            }
+            .publish(&env);
+            return;
+        }
+        Self::apply_limits(&env, limits);
+    }
+
+    /// The guardian accepts the looser caps the admin proposed. `expected` must be exactly what
+    /// was proposed, so the caps cannot be swapped while the guardian is signing.
+    pub fn confirm_limits(env: Env, expected: Limits) {
+        storage::bump_instance(&env);
+        Self::require_guardian(&env);
+        if Self::pending_limits(env.clone()) != Some(expected.clone()) {
+            panic_with_error!(&env, VoucherError::NothingToConfirm);
+        }
+        Self::apply_limits(&env, expected);
+    }
+
+    pub fn limits(env: Env) -> Limits {
+        storage::limits(&env)
+    }
+
+    pub fn pending_limits(env: Env) -> Option<Limits> {
+        env.storage().instance().get(&VoucherKey::PendingLimits)
+    }
+
+    /// What `dealer` has received in the current 30-day window.
+    pub fn dealer_window(env: Env, dealer: Address) -> DealerWindow {
+        Self::current_window(&env, &dealer)
     }
 
     pub fn revoke_dealer(env: Env, dealer: Address) {
         storage::bump_instance(&env);
         governance::require_admin(&env);
         storage::set_dealer(&env, &dealer, false);
+        storage::set_pending_dealer(&env, &dealer, false);
         DealerRevoked { dealer }.publish(&env);
     }
 
@@ -83,11 +196,16 @@ impl InputVoucher {
         if expires_at <= env.ledger().timestamp() {
             panic_with_error!(&env, VoucherError::InvalidExpiry);
         }
+        let max_line = storage::limits(&env).max_line;
+        if max_line > 0 && limit > max_line {
+            panic_with_error!(&env, VoucherError::LineTooLarge);
+        }
         if let Some(line) = storage::credit(&env, &farmer) {
             if line.principal + line.interest > 0 {
                 panic_with_error!(&env, VoucherError::OutstandingDebt);
             }
         }
+        storage::set_due(&env, &farmer, None);
         storage::set_credit(
             &env,
             &farmer,
@@ -135,6 +253,13 @@ impl InputVoucher {
         if line.drawn + amount > line.limit {
             panic_with_error!(&env, VoucherError::LimitExceeded);
         }
+        let cap = storage::limits(&env).max_dealer_window;
+        let mut window = Self::current_window(&env, &dealer);
+        window.spent += amount;
+        if cap > 0 && window.spent > cap {
+            panic_with_error!(&env, VoucherError::DealerCapReached);
+        }
+        storage::set_dealer_window(&env, &dealer, &window);
 
         CreditPoolClient::new(&env, &storage::pool(&env)).disburse(&dealer, &amount);
 
@@ -196,7 +321,8 @@ impl InputVoucher {
         Self::book_repayment(&env, farmer, amount)
     }
 
-    /// Write off a defaulted line. Unpaid principal becomes a pool loss. Returns that principal.
+    /// Write off a defaulted line, once its due date has passed. Unpaid principal is taken from
+    /// the co-op's reserve first, then becomes a pool loss. Returns that principal.
     pub fn write_off(env: Env, farmer: Address) -> i128 {
         storage::bump_instance(&env);
         governance::require_admin(&env);
@@ -208,6 +334,9 @@ impl InputVoucher {
         let interest = line.interest;
         if principal + interest == 0 {
             panic_with_error!(&env, VoucherError::InvalidAmount);
+        }
+        if env.ledger().timestamp() <= Self::due_date(&env, &farmer, &line) {
+            panic_with_error!(&env, VoucherError::NotDueYet);
         }
         if principal > 0 {
             CreditPoolClient::new(&env, &storage::pool(&env)).record_loss(&principal);
@@ -226,6 +355,32 @@ impl InputVoucher {
         }
         .publish(&env);
         principal
+    }
+
+    /// When the farmer's current debt is due. `None` without a credit line. There is no penalty
+    /// fee: a late repayment is counted in `late_repayments`.
+    pub fn due_at(env: Env, farmer: Address) -> Option<u64> {
+        storage::credit(&env, &farmer).map(|l| Self::due_date(&env, &farmer, &l))
+    }
+
+    /// Give a farmer more time, for example after a drought. It can only move later. Operator only.
+    pub fn extend_due(env: Env, farmer: Address, due_at: u64) {
+        storage::bump_instance(&env);
+        governance::require_operator(&env);
+        let line = match storage::credit(&env, &farmer) {
+            Some(l) => l,
+            None => panic_with_error!(&env, VoucherError::NoCreditLine),
+        };
+        if due_at <= Self::due_date(&env, &farmer, &line) {
+            panic_with_error!(&env, VoucherError::InvalidDueDate);
+        }
+        storage::set_due(&env, &farmer, Some(due_at));
+        DueExtended { farmer, due_at }.publish(&env);
+    }
+
+    /// How many times the farmer cleared a debt after its due date.
+    pub fn late_repayments(env: Env, farmer: Address) -> u32 {
+        storage::late(&env, &farmer)
     }
 
     pub fn debt_of(env: Env, farmer: Address) -> i128 {
@@ -259,6 +414,41 @@ impl Governance for InputVoucher {}
 impl Operated for InputVoucher {}
 
 impl InputVoucher {
+    fn require_guardian(env: &Env) {
+        match storage::guardian(env) {
+            Some(g) => g.require_auth(),
+            None => panic_with_error!(env, VoucherError::NothingToConfirm),
+        }
+    }
+
+    /// Any earlier proposal is dropped, so it cannot be confirmed later by surprise.
+    fn apply_limits(env: &Env, limits: Limits) {
+        let s = env.storage().instance();
+        s.set(&VoucherKey::Limits, &limits);
+        s.remove(&VoucherKey::PendingLimits);
+        LimitsChanged {
+            max_line: limits.max_line,
+            max_dealer_window: limits.max_dealer_window,
+        }
+        .publish(env);
+    }
+
+    fn current_window(env: &Env, dealer: &Address) -> DealerWindow {
+        let now = env.ledger().timestamp();
+        let w = storage::dealer_window(env, dealer);
+        if now >= w.start + DEALER_WINDOW {
+            return DealerWindow {
+                start: now,
+                spent: 0,
+            };
+        }
+        w
+    }
+
+    fn due_date(env: &Env, farmer: &Address, line: &CreditLine) -> u64 {
+        storage::due(env, farmer).unwrap_or(line.expires_at.saturating_add(REPAY_GRACE))
+    }
+
     /// Split `amount` into interest then principal, update the line, the farmer's record and
     /// the pool. Returns the debt left.
     fn book_repayment(env: &Env, farmer: Address, amount: i128) -> i128 {
@@ -284,6 +474,15 @@ impl InputVoucher {
         record.repaid += amount;
         if left == 0 {
             record.debts_cleared += 1;
+            let due_at = Self::due_date(env, &farmer, &line);
+            if env.ledger().timestamp() > due_at {
+                storage::set_late(env, &farmer, storage::late(env, &farmer) + 1);
+                RepaidLate {
+                    farmer: farmer.clone(),
+                    due_at,
+                }
+                .publish(env);
+            }
         }
         storage::set_record(env, &farmer, &record);
 
