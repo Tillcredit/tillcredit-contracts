@@ -1,5 +1,5 @@
-//! Upgrades the exact v0.2.0 code that ran on testnet to this build, halfway through a season,
-//! and checks that nobody loses anything. Uses real wasm, so it needs `stellar contract build`
+//! Upgrades the exact v0.2.0 and v0.3.0 code that ran on testnet to this build, halfway through a
+//! season, and checks that nobody loses anything. Uses real wasm, so it needs `stellar contract build`
 //! first: `cargo test -p harvest-settlement --test upgrade -- --ignored`.
 
 use credit_pool::CreditPoolClient;
@@ -25,7 +25,16 @@ fn wasm(dir: &str, name: &str) -> Vec<u8> {
 #[test]
 #[ignore = "needs `stellar contract build`"]
 fn a_season_survives_the_upgrade_from_v0_2_0() {
-    const OLD: &str = "tests/fixtures/v0.2.0";
+    season("tests/fixtures/v0.2.0", false);
+}
+
+#[test]
+#[ignore = "needs `stellar contract build`"]
+fn a_season_survives_the_upgrade_from_v0_3_0() {
+    season("tests/fixtures/v0.3.0", true);
+}
+
+fn season(old: &str, has_queue: bool) {
     const NEW: &str = "../../target/wasm32v1-none/release";
     let env = Env::default();
     env.mock_all_auths();
@@ -35,10 +44,10 @@ fn a_season_survives_the_upgrade_from_v0_2_0() {
     let (admin, treasury, funder, dealer, buyer, farmer) =
         (gen(), gen(), gen(), gen(), gen(), gen());
     let token = env.register_stellar_asset_contract_v2(gen()).address();
-    let pool_id = env.register(wasm(OLD, "credit_pool").as_slice(), (&admin, &token));
-    let voucher_id = env.register(wasm(OLD, "input_voucher").as_slice(), (&admin, &pool_id));
+    let pool_id = env.register(wasm(old, "credit_pool").as_slice(), (&admin, &token));
+    let voucher_id = env.register(wasm(old, "input_voucher").as_slice(), (&admin, &pool_id));
     let settlement_id = env.register(
-        wasm(OLD, "harvest_settlement").as_slice(),
+        wasm(old, "harvest_settlement").as_slice(),
         (&admin, &token, &voucher_id, &pool_id, &treasury, &200u32),
     );
     let pool = CreditPoolClient::new(&env, &pool_id);
@@ -51,7 +60,7 @@ fn a_season_survives_the_upgrade_from_v0_2_0() {
     mint.mint(&funder, &(1_000 * USDC));
     mint.mint(&buyer, &(1_000 * USDC));
 
-    // First half of the season, on v0.2.0.
+    // First half of the season, on the old code.
     pool.deposit(&funder, &(1_000 * USDC));
     voucher.approve_dealer(&dealer);
     let expiry = env.ledger().timestamp() + 120 * 86_400;
@@ -64,10 +73,12 @@ fn a_season_survives_the_upgrade_from_v0_2_0() {
     );
     let lot = settlement.create_lot(&buyer, &symbol_short!("maize"), &4_500_000);
     settlement.record_delivery(&lot, &farmer, &900);
-    assert!(
-        pool.try_withdrawal_queue().is_err(),
-        "fixture is not v0.2.0"
+    assert_eq!(
+        pool.try_withdrawal_queue().is_ok(),
+        has_queue,
+        "wrong fixture"
     );
+    assert!(pool.try_reserve().is_err(), "the fixture is already v0.4.0");
     let line = voucher.credit_line(&farmer);
     let old_lot = settlement.lot(&lot);
 
@@ -97,6 +108,12 @@ fn a_season_survives_the_upgrade_from_v0_2_0() {
     assert_eq!(pool.available(), 750 * USDC);
     assert_eq!(pool.withdrawal_queue().tail, 0);
     assert_eq!(voucher.operator(), admin);
+    assert_eq!(pool.reserve(), 0);
+    assert_eq!(pool.min_reserve_bps(), 0);
+    assert_eq!(voucher.guardian(), None);
+    assert_eq!(voucher.limits().max_line, 0);
+    assert_eq!(voucher.due_at(&farmer), Some(expiry + 90 * 86_400));
+    assert!(settlement.sign_delivery(&lot, &farmer, &900));
 
     // The funder queues to leave in full, and the harvest pays them out.
     pool.request_withdrawal(&funder, &(1_000 * USDC));

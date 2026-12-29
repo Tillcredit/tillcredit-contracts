@@ -39,7 +39,7 @@ jobs:
       - uses: stellar/stellar-cli@v30.0.1
       - name: build contracts
         run: stellar contract build
-      - name: upgrade a live v0.2.0 season to this build
+      - name: upgrade v0.2.0 and v0.3.0 seasons to this build
         run: cargo test -p harvest-settlement --test upgrade -- --ignored
       - name: heaviest payout batches stay within network limits
         run: cargo test -p harvest-settlement --test limits -- --ignored --nocapture
