@@ -1,28 +1,42 @@
-# Testnet deployment (v0.2.0)
+# Testnet deployment (v0.3.0)
 
 Network: Stellar **testnet** (`Test SDF Network ; September 2015`). Deployed at ledger
-6,418,828 on 24 December 2026.
+6,418,828 on 24 December 2026 as v0.2.0, and upgraded in place to v0.3.0 at ledger 6,502,976 on
+29 December 2026.
 
 ## Contracts
 
 | Contract | ID | WASM SHA-256 |
 | --- | --- | --- |
-| credit-pool | [`CCG2N6DMY2VBSOHWXS3NBU7LGRVSR4GDZWD4O3DWMET3NYJYA4KV6XE2`](https://stellar.expert/explorer/testnet/contract/CCG2N6DMY2VBSOHWXS3NBU7LGRVSR4GDZWD4O3DWMET3NYJYA4KV6XE2) | `2b4f9298…f604f5` |
-| input-voucher | [`CDBV2FAZEBXJ3OCKW2VAO42NP3CBTYWIUI4P4OIHE2VUJCCX63IDCBCX`](https://stellar.expert/explorer/testnet/contract/CDBV2FAZEBXJ3OCKW2VAO42NP3CBTYWIUI4P4OIHE2VUJCCX63IDCBCX) | `a644b6bb…5dcc3` |
-| harvest-settlement | [`CBQXI6FE3WRO4IRSWWRPPNGCT3QOFQGBDX7G4QPA44FYTHCMCYOBNIOU`](https://stellar.expert/explorer/testnet/contract/CBQXI6FE3WRO4IRSWWRPPNGCT3QOFQGBDX7G4QPA44FYTHCMCYOBNIOU) | `7b00f026…8b5b96` |
+| credit-pool | [`CCG2N6DMY2VBSOHWXS3NBU7LGRVSR4GDZWD4O3DWMET3NYJYA4KV6XE2`](https://stellar.expert/explorer/testnet/contract/CCG2N6DMY2VBSOHWXS3NBU7LGRVSR4GDZWD4O3DWMET3NYJYA4KV6XE2) | `3364235d…bbc6a9` |
+| input-voucher | [`CDBV2FAZEBXJ3OCKW2VAO42NP3CBTYWIUI4P4OIHE2VUJCCX63IDCBCX`](https://stellar.expert/explorer/testnet/contract/CDBV2FAZEBXJ3OCKW2VAO42NP3CBTYWIUI4P4OIHE2VUJCCX63IDCBCX) | `673ebfe0…1c9434` |
+| harvest-settlement | [`CBQXI6FE3WRO4IRSWWRPPNGCT3QOFQGBDX7G4QPA44FYTHCMCYOBNIOU`](https://stellar.expert/explorer/testnet/contract/CBQXI6FE3WRO4IRSWWRPPNGCT3QOFQGBDX7G4QPA44FYTHCMCYOBNIOU) | `538a8e87…af15fa` |
 | TUSDC (Stellar Asset Contract) | [`CDRWWVKUDTJXYFRDQJLV7P5FRZXHZ2C73FJPG7RDRBCY5MBEIUK4BZZ2`](https://stellar.expert/explorer/testnet/contract/CDRWWVKUDTJXYFRDQJLV7P5FRZXHZ2C73FJPG7RDRBCY5MBEIUK4BZZ2) | built-in |
 
 To verify a deployment, fetch the deployed code and hash it. The hashes match a
-`stellar contract build` of the `v0.2.0` tag:
+`stellar contract build` of the `v0.3.0` tag:
 
 ```bash
 stellar contract fetch --id CCG2N6DMY2VBSOHWXS3NBU7LGRVSR4GDZWD4O3DWMET3NYJYA4KV6XE2 --network testnet -o pool.wasm
-sha256sum pool.wasm   # 2b4f9298f6a21f01073d69c7d1306388fc75736b8698df475849da233ef604f5
+sha256sum pool.wasm   # 3364235df7854cc0dead3d053f1dc23e867da242a70445768b28560a38bbc6a9
 ```
 
-## A full season on testnet
+## A full season on v0.3.0
 
-`scripts/smoke-testnet.sh` ran this against the contracts above and checked every number. Farmer
+`scripts/smoke-testnet.sh` ran this right after the upgrade, as lot 3, and checked every number:
+
+| Step | Transaction |
+| --- | --- |
+| Farmer A gets a 300 TUSDC line at 8% | [`5d2c4272…`](https://stellar.expert/explorer/testnet/tx/5d2c4272967db7b4be81b78dcc261cdbaf29f2c1805cef9cac519458025f64c6) |
+| A spends 250 at the dealer and owes 270 | [`ef989842…`](https://stellar.expert/explorer/testnet/tx/ef989842cd23af89d6286f548d39153f74afb8929a97f83761f7d0da58413320) |
+| 70 is repaid early from a wallet | [`142a0785…`](https://stellar.expert/explorer/testnet/tx/142a0785d1948da83ff279bd050740f6108ab66dc4646ef51a703bf131ad153d) |
+| The buyer pays 450 for 1,000 kg | [`f4c8c4d2…`](https://stellar.expert/explorer/testnet/tx/f4c8c4d2a4071edb6bf13c64abba1d92a4dcda24a7ef4a76512789d8016f7b70) |
+| `distribute`: pool gets 200, A gets 196.90, B's 44.10 is held | [`90367a84…`](https://stellar.expert/explorer/testnet/tx/90367a84a2f12cd98662acc6c29278f75786cb595f1be9aa17f77278ccf3a6ee) |
+| B opens a trustline and the 44.10 is claimed | [`86f2ef26…`](https://stellar.expert/explorer/testnet/tx/86f2ef26e65ae60ac8e28bfe5d18f8847a48350248819c27572298d62de41cd9) |
+
+## The same season on v0.2.0
+
+The script first ran on 24 December, before the upgrade. Farmer
 B had no trustline, which in v0.1.0 would have locked the whole lot.
 
 | Step | Transaction |
@@ -36,17 +50,20 @@ B had no trustline, which in v0.1.0 would have locked the whole lot.
 
 ## Upgrade to v0.3.0
 
-The upgrade was announced on-chain on 26 December 2026. The contracts refuse to run it before
-**29 December 2026, 09:36 UTC**. Addresses, balances and history stay the same.
+The upgrade was announced on-chain on 26 December 2026. The contracts would not run it before
+29 December 2026, 09:36 UTC. It was applied that day at 10:02 UTC:
 
-| Contract | Announced WASM SHA-256 |
-| --- | --- |
-| credit-pool | `3364235df7854cc0dead3d053f1dc23e867da242a70445768b28560a38bbc6a9` |
-| input-voucher | `673ebfe0c101dad646d3f425da61c47d5cde8f058744b7b52670b3a9261c9434` |
-| harvest-settlement | `538a8e87f1be73cdd0c9195135d5d85b4a34b013d950d9472d741702ccaf15fa` |
+| Contract | Announced and now running WASM SHA-256 | Upgrade |
+| --- | --- | --- |
+| credit-pool | `3364235df7854cc0dead3d053f1dc23e867da242a70445768b28560a38bbc6a9` | [`1cb1c0b8…`](https://stellar.expert/explorer/testnet/tx/1cb1c0b835c148d301f3831e6f36af74e8e752101ee24273c578f5328e80e035) |
+| input-voucher | `673ebfe0c101dad646d3f425da61c47d5cde8f058744b7b52670b3a9261c9434` | [`cb4efe9c…`](https://stellar.expert/explorer/testnet/tx/cb4efe9c68f62489babc35e250f6e10a94c4bb001c1baa4a67c1cb68f77eb332) |
+| harvest-settlement | `538a8e87f1be73cdd0c9195135d5d85b4a34b013d950d9472d741702ccaf15fa` | [`4e88b865…`](https://stellar.expert/explorer/testnet/tx/4e88b86532799f2a6ac66258b8bb6ecd3c2506276dcb4df907e0468824e7eb2f) |
+
+Pool balances, funder shares, roles, lots and deliveries were read from the contracts just before and
+just after. They were identical.
 
 Anyone can check it: `stellar contract build` gives the same hashes, and so does the `wasm` job in CI.
-`./scripts/upgrade-testnet.sh status` reads the announcement from the contracts.
+`stellar contract fetch` returns the running code.
 
 v0.3.0 was first run on a separate throwaway deployment, where `scripts/smoke-queue.sh` checked every
 number:

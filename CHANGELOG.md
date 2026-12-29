@@ -1,8 +1,8 @@
 # Changelog
 
-## v0.3.0 (unreleased)
+## v0.3.0 (2026-12-29)
 
-Storage-compatible with v0.2.0. The testnet contracts move to it through their own 3-day upgrade
+Storage-compatible with v0.2.0. The testnet contracts moved to it on 29 December through their own 3-day upgrade
 notice, keeping their addresses, balances and history.
 
 ### Added
