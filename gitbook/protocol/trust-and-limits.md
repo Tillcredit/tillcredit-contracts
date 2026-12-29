@@ -13,7 +13,8 @@ These are the parts you still have to trust.
 
 ## Limits on the co-op admin
 
-Since v0.4.0. They are off until they are set, so check them before you fund a pool.
+Added in v0.4.0. The [public testnet deployment](../deployments.md) still runs v0.3.0 and does not have them yet.
+They are off until they are set, so check them before you fund a pool.
 
 | Safeguard | What it stops |
 | --- | --- |
