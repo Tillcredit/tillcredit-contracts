@@ -79,16 +79,16 @@ nothing is ever presented as real USDC.
 - **Property tests** (`contracts/credit-pool/src/test/properties.rs`) try random deposits, loans,
   losses and queued withdrawals. No call except a recorded loss may lower the share price.
 - **An upgrade test** (`contracts/harvest-settlement/tests/upgrade.rs`) starts a season on the exact
-  v0.2.0 code from testnet, upgrades it, and finishes the season with every balance intact.
+  v0.2.0 code that ran on testnet, upgrades it, and finishes the season with every balance intact.
 - **A live season** (`scripts/smoke-testnet.sh`) runs on testnet. The transactions are listed in
   [Testnet deployment](gitbook/deployments.md).
 
 What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
-## Testnet deployment (v0.2.0)
+## Testnet deployment (v0.3.0)
 
-v0.3.0 is delivered as an in-place upgrade of these contracts, after its 3-day public notice. See
-[Testnet deployment](gitbook/deployments.md#upgrade-to-v030).
+These contracts were upgraded in place from v0.2.0 on 29 December 2026, after a 3-day public notice.
+Every balance stayed the same. See [Testnet deployment](gitbook/deployments.md#upgrade-to-v030).
 
 | Contract | ID |
 | --- | --- |

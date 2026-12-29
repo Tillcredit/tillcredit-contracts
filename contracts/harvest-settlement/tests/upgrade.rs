@@ -1,4 +1,4 @@
-//! Upgrades the exact v0.2.0 code running on testnet to this build, halfway through a season,
+//! Upgrades the exact v0.2.0 code that ran on testnet to this build, halfway through a season,
 //! and checks that nobody loses anything. Uses real wasm, so it needs `stellar contract build`
 //! first: `cargo test -p harvest-settlement --test upgrade -- --ignored`.
 
