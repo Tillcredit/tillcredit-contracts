@@ -62,7 +62,7 @@ git clone https://github.com/Tillcredit/tillcredit-contracts
 cd tillcredit-contracts
 cargo test                    # 77 tests, including randomised whole-protocol runs
 stellar contract build        # wasm in target/wasm32v1-none/release/
-cargo test -p harvest-settlement --test upgrade -- --ignored   # upgrades the live v0.2.0 code to this build
+cargo test -p harvest-settlement --test upgrade -- --ignored   # upgrades older testnet code to this build
 ./scripts/deploy-testnet.sh   # new identities, TUSDC test asset, deploy, wire, seed; prints ids
 ./scripts/smoke-testnet.sh    # one full season on testnet, checked to the last unit
 ```
@@ -78,8 +78,8 @@ nothing is ever presented as real USDC.
   total debt, funder shares, and money owed from paid lots.
 - **Property tests** (`contracts/credit-pool/src/test/properties.rs`) try random deposits, loans,
   losses and queued withdrawals. No call except a recorded loss may lower the share price.
-- **An upgrade test** (`contracts/harvest-settlement/tests/upgrade.rs`) starts a season on the exact
-  v0.2.0 code that ran on testnet, upgrades it, and finishes the season with every balance intact.
+- **Upgrade tests** (`contracts/harvest-settlement/tests/upgrade.rs`) start a season on the exact
+  v0.2.0 and v0.3.0 code that ran on testnet, upgrade it, and finish the season with every balance intact.
 - **A live season** (`scripts/smoke-testnet.sh`) runs on testnet. The transactions are listed in
   [Testnet deployment](gitbook/deployments.md).
 

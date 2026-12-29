@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.4.0 (unreleased)
+
+Limits on what the co-op itself can do. Storage-compatible with v0.2.0 and v0.3.0. New safeguards are
+off until they are set.
+
+### Added
+
+- **Guardian**: an outsider confirms new dealers and looser caps, and the admin cannot remove them.
+- **Caps** on one farmer's line and on what one dealer receives in 30 days.
+- **Co-op reserve** that pays for losses before funders do, with an optional minimum for new lending.
+- **Due dates**: `due_at`, `extend_due`, and `late_repayments` in the farmer's history. No penalty fee.
+- **Signed weights**: farmers confirm or dispute their own delivery with `sign_delivery`.
+- `correct_delivery`, so a typing mistake no longer means cancelling the lot.
+- An upgrade test from the exact v0.3.0 code on testnet, and `scripts/smoke-safeguards.sh`.
+
+### Changed
+
+- `write_off` is refused until the debt is due.
+
+### Removed
+
+- `docs/DOCS-PROMPT.md`, and the outdated build plan in `AGENTS.md`.
+
 ## v0.3.0 (2026-12-29)
 
 Storage-compatible with v0.2.0. The testnet contracts moved to it on 29 December through their own 3-day upgrade

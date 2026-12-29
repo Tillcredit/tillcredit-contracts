@@ -28,7 +28,8 @@ co-op hasn't approved that shop, so ask the co-op.
 
 ## At harvest
 
-Deliver your crop to the co-op. They record your kilograms. When the buyer pays, your share
+Deliver your crop to the co-op. They record your kilograms. Open the lot page and press **Yes, this is
+right** if the weight is correct, or enter your own number if it is not. The buyer sees it before paying. When the buyer pays, your share
 arrives in your wallet automatically:
 
 1. The co-op levy is taken first (for example 2%).
@@ -41,3 +42,8 @@ Each payment appears under **Harvest payments** with the levy and repayment show
 
 If your harvest doesn't cover what you owe, everything after the levy goes to repayment,
 and the rest of the debt stays on your line.
+
+## If you need more time
+
+**Repay by** shows when your debt is due. There is no penalty fee, but paying late is counted in your credit
+history. After a bad season, ask the co-op to move the date.

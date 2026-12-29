@@ -20,6 +20,8 @@ plain-language message.
 | 9 | `PoolDepleted` | every asset was written off, so new deposits would be diluted |
 | 10 | `NothingToWithdraw` | the shares are worth nothing, so there is nothing to wait for |
 | 11 | `TicketNotFound` | this withdrawal was already paid or cancelled |
+| 12 | `ReserveTooSmall` | the co-op's reserve is too small for more lending |
+| 13 | `MoneyIsLentOut` | the reserve and its minimum can't go down while money is lent out |
 
 ### input-voucher
 
@@ -36,6 +38,11 @@ plain-language message.
 | 9 | `RepaymentExceedsDebt` | repayment larger than the debt |
 | 10 | `RateTooHigh` | the fee is over 5,000 bps (50%) |
 | 11 | `InvalidExpiry` | the end date isn't in the future |
+| 12 | `LineTooLarge` | over the cap for one farmer |
+| 13 | `DealerCapReached` | the dealer has received the most allowed in 30 days |
+| 14 | `NothingToConfirm` | nothing is waiting for the guardian |
+| 15 | `NotDueYet` | the debt isn't due, so it can't be written off |
+| 16 | `InvalidDueDate` | a due date can only move later |
 
 ### harvest-settlement
 
@@ -50,6 +57,7 @@ plain-language message.
 | 7 | `LotNotPaid` | `distribute` called before `pay_lot` |
 | 8 | `TotalMismatch` | the lot total is not what the buyer agreed to |
 | 9 | `NothingToClaim` | no money is held for this account |
+| 10 | `NoDelivery` | this farmer has no delivery in this lot |
 
 ### All contracts
 
@@ -75,6 +83,10 @@ plain-language message.
 | credit-pool | `withdrawal_returned` | id, funder | shares |
 | input-voucher, harvest-settlement | `operator_changed` | operator | — |
 | credit-pool | `loss_recorded` | — | principal |
+| credit-pool | `reserve_added` | from | amount |
+| credit-pool | `reserve_removed` | to | amount |
+| credit-pool | `reserve_used` | — | amount |
+| credit-pool | `min_reserve_changed` | — | bps |
 | input-voucher | `dealer_approved` | dealer | — |
 | input-voucher | `dealer_revoked` | dealer | — |
 | input-voucher | `credit_opened` | farmer | limit, interest_bps, expires_at |
@@ -82,6 +94,10 @@ plain-language message.
 | input-voucher | `repayment_applied` | farmer | principal, interest |
 | input-voucher | `direct_repayment` | farmer, payer | amount |
 | input-voucher | `written_off` | farmer | principal, interest |
+| input-voucher | `dealer_proposed` | dealer | — |
+| input-voucher | `guardian_proposed`, `guardian_changed` | guardian | — |
+| input-voucher | `limits_proposed`, `limits_changed` | — | max_line, max_dealer_window |
+| input-voucher | `due_extended`, `repaid_late` | farmer | due_at |
 | harvest-settlement | `lot_created` | lot_id, buyer | crop, price_per_kg |
 | harvest-settlement | `delivery_recorded` | lot_id, farmer | kg |
 | harvest-settlement | `lot_paid` | lot_id | buyer, total |
@@ -90,9 +106,11 @@ plain-language message.
 | harvest-settlement | `lot_cancelled` | lot_id | — |
 | harvest-settlement | `payout_held` | lot_id, account | amount |
 | harvest-settlement | `payout_claimed` | account | amount |
+| harvest-settlement | `delivery_corrected` | lot_id, farmer | old_kg, new_kg |
+| harvest-settlement | `delivery_signed` | lot_id, farmer | kg, recorded_kg |
 | all | `admin_proposed`, `admin_changed` | new_admin | — |
 | all | `pause_changed` | — | paused |
 | all | `upgrade_scheduled` | — | wasm_hash, ready_at |
 | all | `upgrade_cancelled`, `upgraded` | — | wasm_hash |
 
-The [indexer](../developers/indexer-api.md) decodes all 26 events.
+The [indexer](../developers/indexer-api.md) decodes all of them.

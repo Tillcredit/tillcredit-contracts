@@ -11,18 +11,20 @@ not exist.
 | Step | Actor | Contract call |
 |---|---|---|
 | 1 | Funder (NGO, lender, coop savings group) adds USDC to the pool | `credit_pool.deposit` |
-| 2 | Coop operator approves an agro-dealer | `input_voucher.approve_dealer` |
+| 2 | Admin approves an agro-dealer | `input_voucher.approve_dealer` |
+| 2b | Guardian confirms the dealer, if a guardian is set | `input_voucher.confirm_dealer` |
 | 3 | Coop operator opens a season credit line for a farmer | `input_voucher.open_credit` |
 | 4 | Farmer buys seed or fertilizer at an approved dealer | `input_voucher.redeem` → `credit_pool.disburse` |
 | 5 | Coop operator opens a harvest lot with a buyer at an agreed price | `harvest_settlement.create_lot` |
 | 6 | Coop operator records each farmer's delivered weight | `harvest_settlement.record_delivery` |
+| 6b | Farmer signs for their weight, or disputes it | `harvest_settlement.sign_delivery` |
 | 7 | Buyer pays the lot once | `harvest_settlement.pay_lot` |
 | 7b | Anyone pays out farmers, 10 per call | `harvest_settlement.distribute` → `input_voucher.apply_repayment` → `credit_pool.record_repayment` |
 | 8 | Funder takes money out with earned interest | `credit_pool.withdraw` |
 | 7c | Anyone delivers a payout that was held because the transfer failed | `harvest_settlement.claim` |
 | 8b | Farmer, or someone helping them, repays before harvest | `input_voucher.repay` → `credit_pool.record_repayment` |
 | 8c | Funder waits in line for money that is lent out | `credit_pool.request_withdrawal`, then anyone calls `credit_pool.process_withdrawals` |
-| 9 | Admin writes off a defaulted line after the season | `input_voucher.write_off` → `credit_pool.record_loss` |
+| 9 | Admin writes off a defaulted line after its due date. The co-op's reserve pays first | `input_voucher.write_off` → `credit_pool.record_loss` |
 
 ### A farmer buys inputs
 
@@ -77,8 +79,8 @@ sequenceDiagram
 
 | Contract | Owns | Holds funds? |
 |---|---|---|
-| `credit-pool` | Funder shares, liquid USDC, outstanding principal | Yes |
-| `input-voucher` | Dealer allowlist, farmer credit lines, farmer debt | No |
+| `credit-pool` | Funder shares, liquid USDC, outstanding principal, the co-op's reserve | Yes |
+| `input-voucher` | Dealer allowlist, guardian, lending caps, farmer credit lines, debt and due dates | No |
 | `harvest-settlement` | Harvest lots, deliveries, the repayment waterfall | Between `pay_lot` and the last `distribute` call, plus held payouts until claimed |
 
 All three also export the shared admin controls in [section 8](#8-governance-all-contracts), from
@@ -121,7 +123,8 @@ dev-dependencies.
 
 ```rust
 enum PoolKey { Token, Voucher, TotalShares, Outstanding, Liquid, Shares(Address),
-               QueueHead, QueueTail, QueuedShares, Ticket(u64) }  // queue keys: since v0.3.0
+               QueueHead, QueueTail, QueuedShares, Ticket(u64),   // queue keys: since v0.3.0
+               Reserve, MinReserveBps }                             // since v0.4.0
 struct Ticket { funder: Address, shares: i128 }
 struct Queue { head: u64, tail: u64, shares: i128 }
 ```
@@ -131,6 +134,7 @@ struct Queue { head: u64, tail: u64, shares: i128 }
 added to it, so a donation cannot move the share price.
 `Shares(Address)` and `Ticket(u64)` live in persistent storage; the queue totals in instance
 storage. Missing queue keys read as an empty queue, so a v0.2.0 pool upgrades without a migration.
+`Reserve` is held by the contract but is not part of `Liquid`, so it never belongs to funders' shares.
 
 ### Errors (`PoolError`)
 
@@ -147,6 +151,8 @@ storage. Missing queue keys read as an empty queue, so a v0.2.0 pool upgrades wi
 | 9 | `PoolDepleted` | deposit while shares exist but every asset was written off |
 | 10 | `NothingToWithdraw` | queueing shares that are worth 0 |
 | 11 | `TicketNotFound` | cancelling a withdrawal that was paid, cancelled or never existed |
+| 12 | `ReserveTooSmall` | lending would exceed what the reserve covers |
+| 13 | `MoneyIsLentOut` | lowering the reserve or its minimum while principal is outstanding |
 
 ### Functions
 
@@ -161,7 +167,11 @@ storage. Missing queue keys read as an empty queue, so a v0.2.0 pool upgrades wi
 | `process_withdrawals(max: u32) -> i128` | none (permissionless) | pays up to `min(max, 10)` tickets, oldest first, from liquid funds. See below. Returns shares still waiting. Never paused |
 | `disburse(dealer: Address, amount: i128)` | voucher contract | pays dealer, limited by `available`, `outstanding += amount`. Blocked while paused |
 | `record_repayment(principal: i128, interest: i128)` | voucher contract | checks the tokens arrived, then `liquid += principal + interest`, `outstanding -= principal` |
-| `record_loss(principal: i128)` | voucher contract | `outstanding -= principal`. Share price falls |
+| `record_loss(principal: i128)` | voucher contract | `outstanding -= principal`. The reserve moves up to `principal` into `liquid`; the share price falls only for the rest |
+| `add_reserve(amount: i128) -> i128` | admin | moves the co-op's own tokens into the reserve |
+| `remove_reserve(amount: i128) -> i128` | admin | back to the admin, only while `outstanding` is 0 |
+| `set_min_reserve(bps: u32)` | admin | `disburse` needs `reserve >= bps` of everything lent. Raised at any time, lowered only while `outstanding` is 0 |
+| `reserve() -> i128`, `min_reserve_bps() -> u32` | — | |
 | `total_assets() -> i128` | — | `liquid + outstanding` |
 | `liquid() -> i128` | — | booked tokens in the pool, including any owed to the queue |
 | `available() -> i128` | — | `max(0, liquid - value of queued shares)`: what can be lent or withdrawn now |
@@ -183,6 +193,10 @@ storage. Missing queue keys read as an empty queue, so a v0.2.0 pool upgrades wi
 | `WithdrawalQueued` | `id`, `funder` | `shares` |
 | `WithdrawalFilled` | `id`, `funder` | `amount`, `shares`, `shares_left` |
 | `WithdrawalReturned` | `id`, `funder` | `shares` |
+| `ReserveAdded` | `from` | `amount` |
+| `ReserveRemoved` | `to` | `amount` |
+| `ReserveUsed` | — | `amount`. Follows `LossRecorded` |
+| `MinReserveChanged` | — | `bps` |
 
 ### Withdrawal queue rules
 
@@ -216,10 +230,16 @@ struct CreditRecord {     // lifetime history, survives new seasons
     repaid: i128,         // principal + interest
     written_off: i128,
 }
-enum VoucherKey { Pool, Settlement, Dealer(Address), Credit(Address), Record(Address) }
+struct Limits { max_line: i128, max_dealer_window: i128 }   // zero means no cap
+struct DealerWindow { start: u64, spent: i128 }
+enum VoucherKey { Pool, Settlement, Dealer(Address), Credit(Address), Record(Address),
+                  // since v0.4.0
+                  Guardian, PendingGuardian, Limits, PendingLimits, PendingDealer(Address),
+                  DealerWindow(Address), Due(Address), Late(Address) }
 ```
 
-`Pool`, `Settlement` in instance storage. `Dealer`, `Credit`, `Record` in persistent storage.
+`Pool`, `Settlement`, the guardian and the caps are in instance storage. Everything keyed by an address is
+in persistent storage. Missing v0.4.0 keys read as no guardian, no caps and the default due date.
 
 ### Errors (`VoucherError`)
 
@@ -236,6 +256,11 @@ enum VoucherKey { Pool, Settlement, Dealer(Address), Credit(Address), Record(Add
 | 9 | `RepaymentExceedsDebt` | |
 | 10 | `RateTooHigh` | `interest_bps > 5_000` |
 | 11 | `InvalidExpiry` | `expires_at` not in the future |
+| 12 | `LineTooLarge` | `limit > max_line` |
+| 13 | `DealerCapReached` | the dealer would pass `max_dealer_window` |
+| 14 | `NothingToConfirm` | no matching proposal, or no guardian |
+| 15 | `NotDueYet` | writing off before the due date |
+| 16 | `InvalidDueDate` | the new due date is not later |
 
 ### Functions
 
@@ -243,14 +268,26 @@ enum VoucherKey { Pool, Settlement, Dealer(Address), Credit(Address), Record(Add
 |---|---|---|
 | `__constructor(admin: Address, pool: Address)` | — | |
 | `set_settlement(settlement: Address)` | admin | one-time wiring |
-| `approve_dealer(dealer: Address)` | admin | add to allowlist |
+| `approve_dealer(dealer: Address)` | admin | add to allowlist. With a guardian, only proposes it |
+| `confirm_dealer(dealer: Address)` | guardian | allows a proposed dealer |
+| `is_pending_dealer(dealer: Address) -> bool` | — | |
+| `propose_guardian(guardian: Address)` | admin | names a guardian |
+| `confirm_guardian(guardian: Address)` | current guardian, or the new one if there is none | `guardian` must be the proposed address |
+| `guardian() -> Option<Address>` | — | |
+| `set_limits(limits: Limits)` | admin | tighter caps apply at once. With a guardian, looser ones are only proposed |
+| `confirm_limits(expected: Limits)` | guardian | `expected` must be the proposed caps |
+| `limits() -> Limits`, `pending_limits() -> Option<Limits>` | — | |
+| `dealer_window(dealer: Address) -> DealerWindow` | — | received in the current 30 days |
+| `extend_due(farmer: Address, due_at: u64)` | operator | moves the due date later, never earlier |
+| `due_at(farmer: Address) -> Option<u64>` | — | `expires_at` + 90 days, unless extended |
+| `late_repayments(farmer: Address) -> u32` | — | debts cleared after their due date |
 | `revoke_dealer(dealer: Address)` | admin | remove from allowlist |
 | `is_dealer(dealer: Address) -> bool` | — | |
 | `open_credit(farmer: Address, limit: i128, interest_bps: u32, expires_at: u64)` | operator | new season line, fails if farmer still owes. Blocked while paused |
 | `redeem(farmer: Address, dealer: Address, amount: i128, invoice: BytesN<32>)` | farmer | checks dealer, expiry, limit; `pool.disburse(dealer, amount)`; `principal += amount`, `interest += amount * bps / 10_000`, `drawn += amount`. Blocked while paused |
 | `apply_repayment(farmer: Address, amount: i128) -> i128` | settlement contract | pays interest first, then principal; calls `pool.record_repayment`; returns `amount` |
 | `repay(payer: Address, farmer: Address, amount: i128) -> i128` | payer | moves tokens from `payer` to the pool, then books them like `apply_repayment`. Returns the debt left. Never paused |
-| `write_off(farmer: Address) -> i128` | admin | calls `pool.record_loss(principal)`, zeroes the debt, returns principal written off |
+| `write_off(farmer: Address) -> i128` | admin | fails until `due_at` has passed. Calls `pool.record_loss(principal)`, zeroes the debt, returns principal written off |
 | `debt_of(farmer: Address) -> i128` | — | `principal + interest`, 0 if no line |
 | `credit_line(farmer: Address) -> Option<CreditLine>` | — | |
 | `credit_record(farmer: Address) -> CreditRecord` | — | lifetime history, zeros if unknown |
@@ -267,6 +304,26 @@ enum VoucherKey { Pool, Settlement, Dealer(Address), Credit(Address), Record(Add
 | `RepaymentApplied` | `farmer` | `principal`, `interest` |
 | `DirectRepayment` | `farmer`, `payer` | `amount` |
 | `WrittenOff` | `farmer` | `principal`, `interest` |
+| `DealerProposed` | `dealer` | — |
+| `GuardianProposed`, `GuardianChanged` | `guardian` | — |
+| `LimitsProposed`, `LimitsChanged` | — | `max_line`, `max_dealer_window` |
+| `DueExtended` | `farmer` | `due_at` |
+| `RepaidLate` | `farmer` | `due_at` |
+
+### Safeguards against the co-op's own admin
+
+Without them, one person could approve their own shop, open lines for made-up farmers and spend the
+pool there. Three independent limits apply since v0.4.0:
+
+1. **Guardian.** Someone outside the co-op, ideally chosen by the funders, confirms every new dealer and
+   every looser cap. The admin cannot remove them. If the guardian loses their key, new dealers wait
+   for a contract upgrade, which has its own 3-day notice.
+2. **Caps** on one farmer's line and on what one dealer receives. The dealer window is a fixed 30 days that
+   starts with a sale, so a dealer can receive up to twice the cap around the end of one window.
+3. **Reserve.** The co-op's own money pays for losses before funders do, and lending can be tied to it.
+
+All three are off until they are set, so check `guardian`, `limits` and `min_reserve_bps` before
+funding a pool.
 
 ## 7. `harvest-settlement`
 
@@ -278,7 +335,7 @@ struct Lot { id: u64, buyer: Address, crop: Symbol, levy_bps: u32, price_per_kg:
             status: LotStatus, cursor: u32, levy_total: i128 }
 struct Delivery { farmer: Address, kg: i128 }
 enum SettlementKey { Token, Voucher, Pool, Treasury, LevyBps, NextLotId, Lot(u64), Deliveries(u64),
-                     Held(Address) }
+                     Held(Address), Signed(u64, Address) }        // Signed: since v0.4.0
 ```
 
 - `MAX_DELIVERIES_PER_LOT = 200` bounds the deliveries entry (about 60 bytes per farmer).
@@ -295,8 +352,8 @@ in the batch is in debt and still has money left over, and the batch of 10 also 
 | | 1 farmer | 5 farmers | 10 farmers | Testnet limit | Used by 10 |
 |---|---|---|---|---|---|
 | Event bytes | 1,344 | 5,776 | 11,452 | 16,384 | 70% |
-| Instructions (million) | 5.3 | 20.2 | 39.0 | 400 | 10% |
-| Footprint entries | 24 | 52 | 87 | 400 | 22% |
+| Instructions (million) | 5.8 | 21.6 | 41.6 | 400 | 10% |
+| Footprint entries | 25 | 57 | 97 | 400 | 24% |
 | Write entries | 8 | 20 | 35 | 200 | 18% |
 | Write bytes | 2,452 | 6,052 | 10,556 | 132,096 | 8% |
 
@@ -320,6 +377,7 @@ Lot lifecycle: `Open` → (`pay_lot`) → `Paid` → (`distribute` until cursor 
 | 7 | `LotNotPaid` |
 | 8 | `TotalMismatch` (lot total is not the amount the buyer agreed to) |
 | 9 | `NothingToClaim` |
+| 10 | `NoDelivery` (this farmer is not in the lot) |
 
 ### Functions
 
@@ -328,6 +386,9 @@ Lot lifecycle: `Open` → (`pay_lot`) → `Paid` → (`distribute` until cursor 
 | `__constructor(admin, token, voucher, pool, treasury: Address, levy_bps: u32)` | — | |
 | `create_lot(buyer: Address, crop: Symbol, price_per_kg: i128) -> u64` | operator | new `Open` lot with the current levy fixed into it. Blocked while paused |
 | `record_delivery(lot_id: u64, farmer: Address, kg: i128)` | operator | adds kg, merges same farmer |
+| `correct_delivery(lot_id: u64, farmer: Address, kg: i128)` | operator | replaces a weight in an `Open` lot; 0 removes it |
+| `sign_delivery(lot_id: u64, farmer: Address, kg: i128) -> bool` | farmer | records the weight the farmer says they delivered; true if it matches. `Open` lots only |
+| `signed_kg(lot_id: u64, farmer: Address) -> Option<i128>`, `signatures(lot_id: u64) -> Vec<Option<i128>>` | — | `signatures` is in the order of `deliveries` |
 | `cancel_lot(lot_id: u64)` | operator | `Open` → `Cancelled` |
 | `pay_lot(lot_id: u64, expected_total: i128) -> i128` | buyer | fails unless `expected_total` equals the lot total, pulls `total_kg * price_per_kg` from the buyer into the contract, `Open` → `Paid`, returns the amount. Blocked while paused |
 | `distribute(lot_id: u64, max: u32) -> u32` | none (permissionless) | pays the next `min(max, 10)` deliveries: `gross = kg * price`, `levy = gross * levy_bps / 10_000`, `repaid = min(net, debt)` sent to pool then `voucher.apply_repayment`, remainder to farmer, batch levy to treasury. Returns farmers still unpaid. Last batch sets `Settled`. A transfer the token refuses is held for that account and the batch continues. Never paused |
@@ -350,6 +411,8 @@ Lot lifecycle: `Open` → (`pay_lot`) → `Paid` → (`distribute` until cursor 
 | `LotCancelled` | `lot_id` | — |
 | `PayoutHeld` | `lot_id`, `account` | `amount` |
 | `PayoutClaimed` | `account` | `amount` |
+| `DeliveryCorrected` | `lot_id`, `farmer` | `old_kg`, `new_kg` |
+| `DeliverySigned` | `lot_id`, `farmer` | `kg`, `recorded_kg` |
 
 `FarmerPaid.paid` is what the farmer is owed from the sale. If the transfer failed, a
 `PayoutHeld` event for the same amount comes before it in the same transaction.
@@ -376,7 +439,7 @@ Lot lifecycle: `Open` → (`pay_lot`) → `Paid` → (`distribute` until cursor 
 
 | Operator | Admin only |
 |---|---|
-| `open_credit`, `create_lot`, `record_delivery`, `cancel_lot` | `approve_dealer`, `revoke_dealer`, `write_off`, `set_levy`, wiring, and everything in the table above |
+| `open_credit`, `extend_due`, `create_lot`, `record_delivery`, `correct_delivery`, `cancel_lot` | `approve_dealer`, `revoke_dealer`, `set_limits`, `write_off`, the reserve, `set_levy`, wiring, and everything in the table above |
 
 Approving a dealer and lending to a farmer need different keys, so a stolen operator key cannot add
 its own dealer and send pool money there. It is one address per contract, to keep signatures simple.
@@ -411,7 +474,12 @@ Pool total assets go from 10,000 to 10,020 USDC. Each share is now worth 1.002 U
 ## 10. Trust assumptions (stated, not hidden)
 
 - The coop operator records delivered weight. A dishonest operator can misreport kg.
-  The contract makes every record public and attributable. It does not verify scales.
+  The contract makes every record public and attributable. It does not verify scales. Farmers can sign
+  for their own weight, so a disagreement is public before the buyer pays, but it does not stop the sale.
+- The admin can still collude with the guardian, and the operator can keep extending a due date to hide
+  a default. Both leave public events.
+- A farmer who sells outside the co-op skips the automatic repayment. The debt stays, and the default is
+  recorded after the due date, but nothing forces them to pay.
 - The admin chooses dealers. A dealer colluding with a farmer could hand over cash
   instead of goods. The invoice hash on every redemption makes this auditable after the fact.
 - The pool does not take the voucher contract's word for a repayment: it checks its own token

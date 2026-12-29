@@ -28,10 +28,19 @@ In scope: `credit-pool`, `input-voucher`, `harvest-settlement` and `scripts/`. T
 These are known and by design:
 
 - The **admin** approves dealers, and the **operator** (the admin unless another key is named) opens
-  credit lines, creates lots and records delivery weights. A malicious operator can misreport kilograms. Weights are off-chain facts.
+  credit lines, creates lots and records delivery weights. A malicious operator can misreport kilograms. Weights are off-chain facts, which farmers can confirm or dispute on-chain.
+- The **guardian**, once set, confirms new dealers and looser caps. A pool without one trusts the admin alone.
 - The **buyer** must pay the full lot. TillCredit doesn't enforce sale contracts off-chain.
 - **Interest** is a flat fee in basis points, capped at 50%.
 - **Upgrades** need 3 days' public notice. Funds already lent out cannot leave in that window.
+
+## Fixed in v0.4.0
+
+| Problem before | Fix |
+|---|---|
+| The admin alone could approve their own shop, lend to made-up farmers and drain the pool | A guardian confirms dealers, caps limit lines and dealers, and the co-op's reserve takes losses first |
+| The admin could write off a debt at any time | Only after its due date |
+| A wrong weight could only be fixed by cancelling the lot, and farmers had no say | `correct_delivery` and `sign_delivery` |
 
 ## Fixed in v0.2.0
 
