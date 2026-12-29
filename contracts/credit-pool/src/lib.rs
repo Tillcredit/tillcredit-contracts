@@ -13,8 +13,8 @@ use soroban_sdk::{contract, contractimpl, panic_with_error, token, Address, Byte
 
 pub use error::PoolError;
 use events::{
-    Deposited, Disbursed, LossRecorded, Repaid, WithdrawalFilled, WithdrawalQueued,
-    WithdrawalReturned, Withdrawn,
+    Deposited, Disbursed, LossRecorded, MinReserveChanged, Repaid, ReserveAdded, ReserveRemoved,
+    ReserveUsed, WithdrawalFilled, WithdrawalQueued, WithdrawalReturned, Withdrawn,
 };
 use storage::PoolKey;
 pub use storage::{Queue, Ticket};
@@ -22,6 +22,7 @@ use tillcredit_governance::{self as governance, Governance, PendingUpgrade};
 
 /// Queued withdrawals handled per `process_withdrawals` call, to stay inside transaction limits.
 pub const MAX_QUEUE_BATCH: u32 = 10;
+pub const BPS_DENOMINATOR: i128 = 10_000;
 
 #[contract]
 pub struct CreditPool;
@@ -254,6 +255,11 @@ impl CreditPool {
         if amount > Self::available(env.clone()) {
             panic_with_error!(&env, PoolError::InsufficientLiquidity);
         }
+        let lent = storage::outstanding(&env) + amount;
+        let needed = lent * storage::min_reserve_bps(&env) as i128;
+        if storage::reserve(&env) * BPS_DENOMINATOR < needed {
+            panic_with_error!(&env, PoolError::ReserveTooSmall);
+        }
         token::Client::new(&env, &storage::token(&env)).transfer(
             &env.current_contract_address(),
             &dealer,
@@ -277,7 +283,7 @@ impl CreditPool {
             panic_with_error!(&env, PoolError::ExceedsOutstanding);
         }
         let liquid = storage::liquid(&env) + principal + interest;
-        if Self::token_balance(&env) < liquid {
+        if Self::token_balance(&env) < liquid + storage::reserve(&env) {
             panic_with_error!(&env, PoolError::RepaymentNotReceived);
         }
         storage::set_liquid(&env, liquid);
@@ -289,7 +295,8 @@ impl CreditPool {
         .publish(&env);
     }
 
-    /// Remove written-off principal from the books. Voucher contract only.
+    /// Remove written-off principal from the books. The co-op's reserve pays first, and funders
+    /// share only what it cannot cover. Voucher contract only.
     pub fn record_loss(env: Env, principal: i128) {
         storage::bump_instance(&env);
         Self::require_voucher(&env);
@@ -302,6 +309,80 @@ impl CreditPool {
         }
         storage::set_outstanding(&env, outstanding - principal);
         LossRecorded { principal }.publish(&env);
+        let covered = principal.min(storage::reserve(&env));
+        if covered > 0 {
+            storage::set_reserve(&env, storage::reserve(&env) - covered);
+            storage::set_liquid(&env, storage::liquid(&env) + covered);
+            ReserveUsed { amount: covered }.publish(&env);
+        }
+    }
+
+    /// The co-op puts its own money behind its lending. It earns nothing and absorbs losses
+    /// before funders do. Paid by the admin. Returns the new reserve.
+    pub fn add_reserve(env: Env, amount: i128) -> i128 {
+        storage::bump_instance(&env);
+        let admin = governance::admin(&env);
+        admin.require_auth();
+        if amount <= 0 {
+            panic_with_error!(&env, PoolError::InvalidAmount);
+        }
+        token::Client::new(&env, &storage::token(&env)).transfer(
+            &admin,
+            env.current_contract_address(),
+            &amount,
+        );
+        let reserve = storage::reserve(&env) + amount;
+        storage::set_reserve(&env, reserve);
+        ReserveAdded {
+            from: admin,
+            amount,
+        }
+        .publish(&env);
+        reserve
+    }
+
+    /// Take reserve back, only while nothing is lent out. Paid to the admin. Returns what is left.
+    pub fn remove_reserve(env: Env, amount: i128) -> i128 {
+        storage::bump_instance(&env);
+        let admin = governance::admin(&env);
+        admin.require_auth();
+        let reserve = storage::reserve(&env);
+        if amount <= 0 || amount > reserve {
+            panic_with_error!(&env, PoolError::InvalidAmount);
+        }
+        Self::require_nothing_lent(&env);
+        storage::set_reserve(&env, reserve - amount);
+        token::Client::new(&env, &storage::token(&env)).transfer(
+            &env.current_contract_address(),
+            &admin,
+            &amount,
+        );
+        ReserveRemoved { to: admin, amount }.publish(&env);
+        reserve - amount
+    }
+
+    /// Require the reserve to be at least `bps` of all money lent out before lending more.
+    /// Can be raised at any time, and lowered only while nothing is lent out.
+    pub fn set_min_reserve(env: Env, bps: u32) {
+        storage::bump_instance(&env);
+        governance::require_admin(&env);
+        if bps as i128 > BPS_DENOMINATOR {
+            panic_with_error!(&env, PoolError::InvalidAmount);
+        }
+        if bps < storage::min_reserve_bps(&env) {
+            Self::require_nothing_lent(&env);
+        }
+        storage::set_min_reserve_bps(&env, bps);
+        MinReserveChanged { bps }.publish(&env);
+    }
+
+    /// The co-op's money that absorbs losses first. Not part of `total_assets`.
+    pub fn reserve(env: Env) -> i128 {
+        storage::reserve(&env)
+    }
+
+    pub fn min_reserve_bps(env: Env) -> u32 {
+        storage::min_reserve_bps(&env)
     }
 
     pub fn total_assets(env: Env) -> i128 {
@@ -323,8 +404,9 @@ impl CreditPool {
         storage::ticket(&env, id)
     }
 
-    /// Tokens the pool holds, including any owed to the queue. Counts only booked deposits and repayments, so tokens
-    /// sent straight to the contract cannot move the share price.
+    /// Funders' tokens in the pool, including any owed to the queue but not the reserve. Counts only
+    /// booked deposits and repayments, so tokens sent straight to the contract cannot move the share
+    /// price.
     pub fn liquid(env: Env) -> i128 {
         storage::liquid(&env)
     }
@@ -375,6 +457,12 @@ impl CreditPool {
             shares: ticket.shares,
         }
         .publish(env);
+    }
+
+    fn require_nothing_lent(env: &Env) {
+        if storage::outstanding(env) > 0 {
+            panic_with_error!(env, PoolError::MoneyIsLentOut);
+        }
     }
 
     fn token_balance(env: &Env) -> i128 {

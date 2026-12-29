@@ -74,3 +74,32 @@ pub struct WithdrawalReturned {
     pub funder: Address,
     pub shares: i128,
 }
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReserveAdded {
+    #[topic]
+    pub from: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReserveRemoved {
+    #[topic]
+    pub to: Address,
+    pub amount: i128,
+}
+
+/// The co-op's reserve paid for part or all of a loss. Follows `LossRecorded`.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReserveUsed {
+    pub amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MinReserveChanged {
+    pub bps: u32,
+}
