@@ -56,6 +56,24 @@ The response below was captured from the testnet deployment on 7 Dec 2026:
 }
 ```
 
+## GET /v1/stats/daily
+
+Money moved per UTC day, oldest first. Quiet days are included as zeros, and the days add up to the
+totals in `/v1/stats`. `?from=` and `?to=` are dates, both included. The default is the last 30 days,
+and one request covers at most 366.
+
+```json
+[
+  {
+    "day": "2026-12-24",
+    "redeemed": "5000000000",
+    "repaid": "5400000000",
+    "paid_to_farmers": "4820000000",
+    "levy": "180000000"
+  }
+]
+```
+
 ## GET /v1/activity?limit=20
 
 Returns the latest decoded events (`limit` from 1 to 200):
